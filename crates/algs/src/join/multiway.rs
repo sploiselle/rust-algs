@@ -19,31 +19,26 @@ use super::merge::merge_join;
 /// `n` rows, with no factor of `k`. Its working memory is O(k).
 ///
 /// Unsorted inputs lose matches, and so does an input that repeats a key.
-/// Debug builds panic on either, in the rows it moves over.
+/// Debug builds panic on either, in the rows an input moves over at once.
 pub fn multiway_merge_join<K: Ord, V>(inputs: &[&[(K, V)]], mut emit: impl FnMut(&[&(K, V)])) {
     let k = inputs.len();
     let mut rest = inputs.to_vec();
-    if k == 0 || rest.iter().any(|rows| rows.is_empty()) {
-        return;
-    }
     let mut picked = Vec::with_capacity(k);
-    // The largest next key seen, and how many inputs in a row are at it.
-    let mut largest = &rest[0][0].0;
+    // The largest next key seen, and how many inputs in a row are at it. It
+    // can start anywhere: at the first input's first key.
+    let Some(first) = inputs.first().and_then(|rows| rows.first()) else {
+        return;
+    };
+    let mut largest = &first.0;
     let mut at_it = 0;
     for i in (0..k).cycle() {
         // Move input `i` up to the largest: no smaller key is in every input.
-        let at = rest[i].iter().position(|row| row.0 >= *largest);
-        debug_assert!(
-            in_order(&rest[i][..at.map_or(rest[i].len(), |at| at + 1)]),
-            "input {i}'s keys don't strictly increase"
-        );
+        rest[i] = walk(rest[i], largest);
         // Once any input runs out, no later key is in all of them.
-        let Some(at) = at else {
+        let Some((key, _)) = rest[i].first() else {
             return;
         };
-        rest[i] = &rest[i][at..];
         // It lands on the largest, or past it, which makes its key the largest.
-        let key = &rest[i][0].0;
         if key == largest {
             at_it += 1;
         } else {
@@ -55,24 +50,22 @@ pub fn multiway_merge_join<K: Ord, V>(inputs: &[&[(K, V)]], mut emit: impl FnMut
             picked.clear();
             picked.extend(rest.iter().map(|rows| &rows[0]));
             emit(&picked);
-            for (i, rows) in rest.iter_mut().enumerate() {
-                debug_assert!(
-                    in_order(&rows[..rows.len().min(2)]),
-                    "input {i}'s keys don't strictly increase"
-                );
+            for rows in &mut rest {
                 *rows = &rows[1..];
-            }
-            if rest.iter().any(|rows| rows.is_empty()) {
-                return;
             }
             at_it = 0;
         }
     }
 }
 
-/// Whether `rows`' keys strictly increase, as a join's inputs have to.
-fn in_order<K: Ord, V>(rows: &[(K, V)]) -> bool {
-    rows.is_sorted_by(|a, b| a.0 < b.0)
+/// `rows` from the first row whose key is at least `target`, a row at a time.
+fn walk<'a, K: Ord, V>(rows: &'a [(K, V)], target: &K) -> &'a [(K, V)] {
+    let below = rows.iter().take_while(|row| row.0 < *target).count();
+    debug_assert!(
+        rows.iter().take(below + 1).is_sorted_by(|a, b| a.0 < b.0),
+        "an input's keys don't strictly increase"
+    );
+    &rows[below..]
 }
 
 /// Joins the inputs the way a left-deep plan of binary merge joins does when
@@ -233,7 +226,6 @@ mod tests {
 
     /// When every input has every key, each row costs two comparisons: one
     /// to find it isn't below the largest, and one to find it is the largest.
-    /// A debug build makes a third, to check the input's order.
     #[test]
     fn a_row_every_input_has_costs_two_comparisons() {
         let rows: Vec<(Counted, ())> = (0..1_024).map(|i| (Counted(i), ())).collect();
@@ -244,26 +236,26 @@ mod tests {
             emitted
         });
         assert_eq!(emitted, 1_024);
-        let a_row = if cfg!(debug_assertions) { 3 } else { 2 };
-        assert!(made <= a_row * 64 * 1_024, "{made} comparisons");
-        assert!(made > (a_row - 1) * 64 * 1_024, "{made} comparisons");
+        assert_eq!(made, 2 * 64 * 1_024);
     }
 
     /// Unchecked, the join would step past input 0's second row at key 1 as
     /// if it were a key that can't match.
     #[test]
     #[cfg(debug_assertions)]
-    #[should_panic(expected = "input 0's keys don't strictly increase")]
+    #[should_panic(expected = "an input's keys don't strictly increase")]
     fn refuses_a_repeated_key_in_debug_builds() {
         let inputs: [&[Row]; 2] = [&[(1, 0), (1, 1)], &[(2, 16)]];
         multiway_merge_join(&inputs, |_| {});
     }
 
+    /// The second input's 3 and 2 are out of order, and it moves over both
+    /// on its way up to 5.
     #[test]
     #[cfg(debug_assertions)]
-    #[should_panic(expected = "input 1's keys don't strictly increase")]
+    #[should_panic(expected = "an input's keys don't strictly increase")]
     fn refuses_an_unsorted_input_in_debug_builds() {
-        let inputs: [&[Row]; 2] = [&[(1, 0), (2, 1)], &[(1, 2), (0, 3)]];
+        let inputs: [&[Row]; 2] = [&[(1, 0), (5, 1)], &[(3, 2), (2, 3), (5, 4)]];
         multiway_merge_join(&inputs, |_| {});
     }
 }

@@ -2,8 +2,6 @@
 //! walked at once, in turn. Each runs unchanged on [`logged`] keys and is
 //! drawn on tracks.
 
-use std::cmp::Ordering;
-
 use algs::join::{merge_join, multiway_merge_join};
 
 use super::Figure;
@@ -231,35 +229,29 @@ pub(super) fn carousel_join() -> Figure {
     let mut i = 0;
     'visits: for t in (0..k).cycle() {
         // The input's rows are compared with the largest, one after another,
-        // up to the first that isn't below it. A debug build also checks
-        // each row against the one before, with `<`.
+        // up to the first that isn't below it.
         let from = cursors[t];
         let target = key_at(largest);
-        let ran_out = loop {
-            match log.get(i) {
-                Some(&Logged::Cmp { a, b, ord }) => {
-                    assert_eq!(
-                        (a, b),
-                        (
-                            At {
-                                input: t,
-                                row: cursors[t]
-                            },
-                            largest
-                        ),
-                        "the row compared is the input's next, with the largest"
-                    );
-                    i += 1;
-                    if ord != Ordering::Less {
-                        break false;
-                    }
-                    cursors[t] += 1;
-                }
-                Some(Logged::Lt { a, b, .. }) if a.input == t && b.input == t => i += 1,
-                None => break true,
-                other => panic!("moving {} up to {target}: {other:?}", names[t]),
+        while let Some(&Logged::Lt { a, b, below }) = log.get(i)
+            && a == (At {
+                input: t,
+                row: cursors[t],
+            })
+            && b == largest
+        {
+            i += 1;
+            if !below {
+                break;
             }
-        };
+            cursors[t] += 1;
+        }
+        // A debug build then checks the rows it moved over, each against the
+        // next.
+        let next_row = |a: &At, b: &At| a.input == t && b.input == t && b.row == a.row + 1;
+        while matches!(log.get(i), Some(Logged::Lt { a, b, .. }) if next_row(a, b)) {
+            i += 1;
+        }
+        let ran_out = cursors[t] == inputs[t].len();
         let mut narration = if cursors[t] == from {
             rich![name(names[t]), " is at ", value(inputs[t][from]), "."]
         } else if ran_out {
@@ -292,9 +284,6 @@ pub(super) fn carousel_join() -> Figure {
             break 'visits;
         }
         // Then the row it landed on, with the largest.
-        while matches!(log.get(i), Some(Logged::Lt { a, b, .. }) if a.input == t && b.input == t) {
-            i += 1;
-        }
         let here = At {
             input: t,
             row: cursors[t],
@@ -345,10 +334,6 @@ pub(super) fn carousel_join() -> Figure {
         let panel = state(largest, at_it);
         for cursor in &mut cursors {
             *cursor += 1;
-        }
-        // A debug build checks each input's next row against the one joined.
-        while matches!(log.get(i), Some(Logged::Lt { a, b, .. }) if a.input == b.input) {
-            i += 1;
         }
         narration = narration
             .then(" So ")
