@@ -12,7 +12,7 @@ use algs::join::{
 use foldhash::fast::FixedState;
 
 use crate::harness::Prepared;
-use crate::{Row, Sink, baseline};
+use crate::{Row, Sink};
 
 /// A join, and the inputs it is given.
 pub trait Join {
@@ -151,20 +151,6 @@ impl Join for Carousel {
             wrong_inputs(Self::NAME)
         };
         multiway_merge_join(inputs, |t| out.tuple(t));
-    }
-}
-
-/// [`baseline::multiway_merge_join_by_scan`].
-pub struct Scan;
-
-impl Join for Scan {
-    const NAME: &'static str = "scan";
-
-    fn run<S: Sink>(data: &Prepared, out: &mut S) {
-        let Prepared::Multi { inputs, .. } = data else {
-            wrong_inputs(Self::NAME)
-        };
-        baseline::multiway_merge_join_by_scan(inputs, |t| out.tuple(t));
     }
 }
 

@@ -3,5 +3,5 @@ group! {
     name: "multiway_sparse",
     workload: Sparse => sparse,
     params: [2, 4, 8, 16, 32, 64],
-    algorithms: [Carousel, Scan, Leapfrog],
+    algorithms: [Carousel, Leapfrog],
 }

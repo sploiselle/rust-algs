@@ -9,7 +9,6 @@ use algs::join::{
     hash_join, leapfrog_join, merge_join, multiway_merge_join, nested_loop_join, sort_merge_join,
 };
 use bench_joins::Row;
-use bench_joins::baseline::multiway_merge_join_by_scan;
 use bench_joins::harness::buckets;
 use bench_joins_plan::alloc::{CountingAlloc, Usage, installed, measure};
 use foldhash::fast::FixedState;
@@ -163,9 +162,6 @@ fn multiway_memory_follows_k_not_rows() {
             let carousel =
                 multiway_usage(k, &rows, |inputs, emit| multiway_merge_join(inputs, emit));
             let leapfrog = multiway_usage(k, &rows, |inputs, emit| leapfrog_join(inputs, emit));
-            let scan = multiway_usage(k, &rows, |inputs, emit| {
-                multiway_merge_join_by_scan(inputs, emit);
-            });
             assert_eq!(
                 (carousel.peak_bytes, carousel.allocations),
                 (24 * k, 2),
@@ -175,11 +171,6 @@ fn multiway_memory_follows_k_not_rows() {
                 (leapfrog.peak_bytes, leapfrog.allocations),
                 (32 * k, 3),
                 "leapfrog, k = {k}, n = {n}"
-            );
-            assert_eq!(
-                (scan.peak_bytes, scan.allocations),
-                (24 * k, 2),
-                "scan, k = {k}, n = {n}"
             );
         }
     }

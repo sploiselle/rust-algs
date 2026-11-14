@@ -235,30 +235,6 @@ pub const FACTS: &[Fact] = {
             ratio("multiway_selective", CascadePlanned, Carousel, M1),
         ),
         fact(
-            "carousel_scan_crossover_dense_k",
-            Value::Crossover {
-                group: "multiway_dense",
-                faster: Carousel,
-                slower: Scan,
-            },
-        ),
-        fact(
-            "carousel_over_scan_dense_k64",
-            ratio("multiway_dense", Carousel, Scan, 64),
-        ),
-        fact(
-            "carousel_scan_crossover_sparse_k",
-            Value::Crossover {
-                group: "multiway_sparse",
-                faster: Carousel,
-                slower: Scan,
-            },
-        ),
-        fact(
-            "scan_over_carousel_sparse_k64",
-            ratio("multiway_sparse", Scan, Carousel, 64),
-        ),
-        fact(
             "carousel_over_leapfrog_dense_k64",
             ratio("multiway_dense", Carousel, Leapfrog, 64),
         ),

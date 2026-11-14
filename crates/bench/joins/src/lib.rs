@@ -9,8 +9,8 @@
 //!
 //! ## What's here
 //!
-//! - this module, [`harness`], [`workload`], [`timed`] and [`baseline`]: what
-//!   every target shares. The rows, the sinks below, the inputs, and each
+//! - this module, [`harness`], [`workload`] and [`timed`]: what every target
+//!   shares. The rows, the sinks below, the inputs, and each
 //!   join as a type a target can name;
 //! - [`cache`]: the hash join's cache measures, and the shapes they write;
 //! - `benches/timing/`: a timing binary for each group, run by criterion;
@@ -71,7 +71,6 @@ use std::hint::black_box;
 
 use serde::{Deserialize, Serialize};
 
-pub mod baseline;
 pub mod cache;
 pub mod harness;
 pub mod timed;

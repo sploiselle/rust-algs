@@ -167,20 +167,6 @@ pub const TABLES: &[Table] = {
             },
         },
         Table {
-            file: "carousel_vs_scan.md",
-            note: None,
-            kind: Kind::Grid {
-                rows: "inputs",
-                metric: Metric::Time,
-                columns: &[
-                    column("multiway_dense", Carousel, "dense carousel"),
-                    column("multiway_dense", Scan, "dense scan"),
-                    column("multiway_sparse", Carousel, "sparse carousel"),
-                    column("multiway_sparse", Scan, "sparse scan"),
-                ],
-            },
-        },
-        Table {
             file: "carousel_vs_plan.md",
             note: None,
             kind: Kind::Grid {

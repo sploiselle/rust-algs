@@ -49,8 +49,6 @@ pub enum Algorithm {
     SortMerge,
     /// `multiway_merge_join`.
     Carousel,
-    /// [`bench_joins::baseline::multiway_merge_join_by_scan`].
-    Scan,
     /// `leapfrog_join`; on two inputs, on both sorted, as `Merge` takes them.
     Leapfrog,
     /// `cascade_merge_join` on the inputs smallest first, as a planner with
@@ -72,7 +70,6 @@ impl Algorithm {
             Algorithm::Merge => timed::Merge::NAME,
             Algorithm::SortMerge => timed::SortMerge::NAME,
             Algorithm::Carousel => timed::Carousel::NAME,
-            Algorithm::Scan => timed::Scan::NAME,
             Algorithm::Leapfrog => timed::Leapfrog::NAME,
             Algorithm::CascadePlanned => timed::CascadePlanned::NAME,
             Algorithm::CascadeUnplanned => timed::CascadeUnplanned::NAME,
@@ -89,7 +86,6 @@ impl Algorithm {
             Algorithm::Merge => "merge (sorted input)",
             Algorithm::SortMerge => "sort-merge",
             Algorithm::Carousel => "carousel",
-            Algorithm::Scan => "scan",
             Algorithm::Leapfrog => "leapfrog",
             Algorithm::CascadePlanned => "binary plan (smallest first)",
             Algorithm::CascadeUnplanned => "binary plan (as given)",
@@ -106,7 +102,6 @@ impl Algorithm {
             Algorithm::Merge => timed::Merge::runs_at(param),
             Algorithm::SortMerge => timed::SortMerge::runs_at(param),
             Algorithm::Carousel => timed::Carousel::runs_at(param),
-            Algorithm::Scan => timed::Scan::runs_at(param),
             Algorithm::Leapfrog => timed::Leapfrog::runs_at(param),
             Algorithm::CascadePlanned => timed::CascadePlanned::runs_at(param),
             Algorithm::CascadeUnplanned => timed::CascadeUnplanned::runs_at(param),
@@ -137,7 +132,6 @@ impl Algorithm {
             Algorithm::Merge => timed::Merge::run(data, out),
             Algorithm::SortMerge => timed::SortMerge::run(data, out),
             Algorithm::Carousel => timed::Carousel::run(data, out),
-            Algorithm::Scan => timed::Scan::run(data, out),
             Algorithm::Leapfrog => timed::Leapfrog::run(data, out),
             Algorithm::CascadePlanned => timed::CascadePlanned::run(data, out),
             Algorithm::CascadeUnplanned => timed::CascadeUnplanned::run(data, out),
@@ -218,7 +212,7 @@ macro_rules! group {
     };
 }
 
-/// Every group, in the order the runner runs them: 171 cases.
+/// Every group, in the order the runner runs them: 159 cases.
 pub const GROUPS: &[Group] = &[
     include!("../../joins/benches/timing/groups/one_to_one.rs"),
     include!("../../joins/benches/timing/groups/small_side.rs"),
@@ -399,7 +393,7 @@ pub fn memory_claim(alg: Algorithm, data: &Data) -> Option<Claim> {
         (Leapfrog, Data::Multi(w)) => exact(w.inputs.len() * (per_input + size_of::<usize>()), 3),
         (Leapfrog, Data::Binary(_)) => exact(2 * (per_input + size_of::<usize>()), 3),
         // Nothing more: 24 B an input.
-        (Carousel | Scan, Data::Multi(w)) => exact(w.inputs.len() * per_input, 2),
+        (Carousel, Data::Multi(w)) => exact(w.inputs.len() * per_input, 2),
         _ => None,
     }
 }
@@ -443,7 +437,7 @@ mod tests {
     #[test]
     fn ids_are_unique() {
         let ids: Vec<String> = cases().map(|case| case.to_string()).collect();
-        assert_eq!(ids.len(), 171);
+        assert_eq!(ids.len(), 159);
         assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len());
     }
 

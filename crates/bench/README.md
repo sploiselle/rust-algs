@@ -13,7 +13,6 @@ joins/                    package bench-joins: what's timed
     workload.rs           the inputs
     harness.rs            instances of an input, sentinels, sampling
     timed.rs              each join as a type a group can name
-    baseline.rs           what a join is set beside
     cache/                the hash join's cache measures, a file each
   benches/
     timing/               a timing binary for each group (criterion)
