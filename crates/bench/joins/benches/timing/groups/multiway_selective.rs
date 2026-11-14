@@ -4,5 +4,5 @@ group! {
     name: "multiway_selective",
     workload: Selective => selective,
     params: [1 << 12, 1 << 14, 1 << 16, 1 << 18, 1 << 20],
-    algorithms: [Heap, Leapfrog, CascadePlanned, CascadeUnplanned],
+    algorithms: [Heap, HeapSkip, Leapfrog, CascadePlanned, CascadeUnplanned],
 }

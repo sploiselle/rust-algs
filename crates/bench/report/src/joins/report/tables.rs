@@ -181,15 +181,33 @@ pub const TABLES: &[Table] = {
             },
         },
         Table {
-            file: "heap_vs_plan.md",
+            file: "heap_skipping.md",
             note: None,
             kind: Kind::Grid {
                 rows: "inputs",
                 metric: Metric::Time,
                 columns: &[
                     column("multiway_dense", Heap, "dense heap"),
+                    column("multiway_dense", HeapSkip, "dense skipping heap"),
+                    column("multiway_sparse", Heap, "sparse heap"),
+                    column("multiway_sparse", HeapSkip, "sparse skipping heap"),
+                ],
+            },
+        },
+        Table {
+            file: "heap_vs_plan.md",
+            note: None,
+            kind: Kind::Grid {
+                rows: "inputs",
+                metric: Metric::Time,
+                columns: &[
+                    column("multiway_dense", HeapSkip, "dense skipping heap"),
                     column("multiway_dense", CascadeUnplanned, "dense binary plan"),
-                    column("multiway_half_shared", Heap, "half-shared heap"),
+                    column(
+                        "multiway_half_shared",
+                        HeapSkip,
+                        "half-shared skipping heap",
+                    ),
                     column(
                         "multiway_half_shared",
                         CascadeUnplanned,
@@ -205,9 +223,9 @@ pub const TABLES: &[Table] = {
                 rows: "inputs",
                 metric: Metric::Time,
                 columns: &[
-                    column("multiway_dense", Heap, "dense heap"),
+                    column("multiway_dense", HeapSkip, "dense skipping heap"),
                     column("multiway_dense", Leapfrog, "dense leapfrog"),
-                    column("multiway_sparse", Heap, "sparse heap"),
+                    column("multiway_sparse", HeapSkip, "sparse skipping heap"),
                     column("multiway_sparse", Leapfrog, "sparse leapfrog"),
                 ],
             },
@@ -219,7 +237,7 @@ pub const TABLES: &[Table] = {
                 rows: "rows in A and B",
                 metric: Metric::Time,
                 columns: &[
-                    column("multiway_selective", Heap, "heap"),
+                    column("multiway_selective", HeapSkip, "skipping heap"),
                     column("multiway_selective", Leapfrog, "leapfrog"),
                 ],
             },
@@ -234,7 +252,7 @@ pub(super) const BINARY_PLAN_PEAKS: &str = "The binary plans' peaks are bytes re
 
 /// The heap against the two binary plans, in time and in memory.
 pub(super) const SELECTIVE: &[Column] = &[
-    column("multiway_selective", Algorithm::Heap, "heap"),
+    column("multiway_selective", Algorithm::HeapSkip, "skipping heap"),
     column(
         "multiway_selective",
         Algorithm::CascadePlanned,

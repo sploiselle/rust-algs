@@ -7,7 +7,7 @@ use std::hash::{BuildHasherDefault, DefaultHasher};
 
 use algs::join::{
     cascade_merge_join, hash_join, leapfrog_join, merge_join, multiway_merge_join,
-    nested_loop_join, sort_merge_join,
+    multiway_skip_join, nested_loop_join, sort_merge_join,
 };
 use foldhash::fast::FixedState;
 
@@ -214,5 +214,19 @@ impl Join for CascadeUnplanned {
             wrong_inputs(Self::NAME)
         };
         cascade_merge_join(inputs, |t| out.tuple(t));
+    }
+}
+
+/// `multiway_skip_join`.
+pub struct HeapSkip;
+
+impl Join for HeapSkip {
+    const NAME: &'static str = "heap_skip";
+
+    fn run<S: Sink>(data: &Prepared, out: &mut S) {
+        let Prepared::Multi { inputs, .. } = data else {
+            wrong_inputs(Self::NAME)
+        };
+        multiway_skip_join(inputs, |t| out.tuple(t));
     }
 }

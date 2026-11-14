@@ -49,6 +49,8 @@ pub enum Algorithm {
     SortMerge,
     /// `multiway_merge_join`.
     Heap,
+    /// `multiway_skip_join`.
+    HeapSkip,
     /// [`bench_joins::baseline::multiway_merge_join_by_scan`].
     Scan,
     /// `leapfrog_join`; on two inputs, on both sorted, as `Merge` takes them.
@@ -72,6 +74,7 @@ impl Algorithm {
             Algorithm::Merge => timed::Merge::NAME,
             Algorithm::SortMerge => timed::SortMerge::NAME,
             Algorithm::Heap => timed::Heap::NAME,
+            Algorithm::HeapSkip => timed::HeapSkip::NAME,
             Algorithm::Scan => timed::Scan::NAME,
             Algorithm::Leapfrog => timed::Leapfrog::NAME,
             Algorithm::CascadePlanned => timed::CascadePlanned::NAME,
@@ -89,6 +92,7 @@ impl Algorithm {
             Algorithm::Merge => "merge (sorted input)",
             Algorithm::SortMerge => "sort-merge",
             Algorithm::Heap => "heap",
+            Algorithm::HeapSkip => "skipping heap",
             Algorithm::Scan => "scan",
             Algorithm::Leapfrog => "leapfrog",
             Algorithm::CascadePlanned => "binary plan (smallest first)",
@@ -106,6 +110,7 @@ impl Algorithm {
             Algorithm::Merge => timed::Merge::runs_at(param),
             Algorithm::SortMerge => timed::SortMerge::runs_at(param),
             Algorithm::Heap => timed::Heap::runs_at(param),
+            Algorithm::HeapSkip => timed::HeapSkip::runs_at(param),
             Algorithm::Scan => timed::Scan::runs_at(param),
             Algorithm::Leapfrog => timed::Leapfrog::runs_at(param),
             Algorithm::CascadePlanned => timed::CascadePlanned::runs_at(param),
@@ -137,6 +142,7 @@ impl Algorithm {
             Algorithm::Merge => timed::Merge::run(data, out),
             Algorithm::SortMerge => timed::SortMerge::run(data, out),
             Algorithm::Heap => timed::Heap::run(data, out),
+            Algorithm::HeapSkip => timed::HeapSkip::run(data, out),
             Algorithm::Scan => timed::Scan::run(data, out),
             Algorithm::Leapfrog => timed::Leapfrog::run(data, out),
             Algorithm::CascadePlanned => timed::CascadePlanned::run(data, out),
@@ -218,7 +224,7 @@ macro_rules! group {
     };
 }
 
-/// Every group, in the order the runner runs them: 171 cases.
+/// Every group, in the order the runner runs them: 194 cases.
 pub const GROUPS: &[Group] = &[
     include!("../../joins/benches/timing/groups/one_to_one.rs"),
     include!("../../joins/benches/timing/groups/small_side.rs"),
@@ -396,7 +402,7 @@ pub fn memory_claim(alg: Algorithm, data: &Data) -> Option<Claim> {
         // The two copies, sorted in place. Both inputs here are non-empty.
         (SortMerge, Data::Binary(w)) => exact(size_of::<Row>() * (w.left.len() + w.right.len()), 2),
         // Plus the heap of (next key, input): 40 B an input.
-        (Heap, Data::Multi(w)) => {
+        (Heap | HeapSkip, Data::Multi(w)) => {
             exact(w.inputs.len() * (per_input + size_of::<(u64, usize)>()), 3)
         }
         // Plus the inputs' order in the cycle: 32 B an input.
@@ -447,7 +453,7 @@ mod tests {
     #[test]
     fn ids_are_unique() {
         let ids: Vec<String> = cases().map(|case| case.to_string()).collect();
-        assert_eq!(ids.len(), 171);
+        assert_eq!(ids.len(), 194);
         assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len());
     }
 
@@ -484,6 +490,6 @@ mod tests {
         assert_eq!(nested.map(|case| case.param).max(), Some(1 << 16));
         // Both binary plans run at every size.
         let selective = group("multiway_selective");
-        assert_eq!(selective.cases().count(), 4 * selective.params.len());
+        assert_eq!(selective.cases().count(), 5 * selective.params.len());
     }
 }
