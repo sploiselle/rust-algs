@@ -90,7 +90,7 @@ mod tests {
         }
 
         #[test]
-        fn emits_exactly_what_the_heap_merge_emits(inputs in many()) {
+        fn emits_exactly_what_the_carousel_emits(inputs in many()) {
             let inputs: Vec<&[Row]> = inputs.iter().map(Vec::as_slice).collect();
             let leapt = tuples(|emit| leapfrog_join(&inputs, emit));
             let merged = tuples(|emit| multiway_merge_join(&inputs, emit));

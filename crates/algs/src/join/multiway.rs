@@ -1,122 +1,78 @@
-//! Joining any number of sorted inputs on one key: all at once with a binary
-//! heap, or two at a time.
-
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+//! Joining any number of sorted inputs on one key: all at once, or two at a
+//! time.
 
 use super::merge::merge_join;
-
-/// Rows [`multiway_merge_join`] steps over one at a time before it gallops:
-/// the row it wants is usually near.
-const STEPS: usize = 8;
 
 /// Joins any number of inputs sorted by key: for each key every input holds,
 /// in key order, calls `emit` with a slice whose `i`-th row is input `i`'s row
 /// with that key. With two inputs it emits what [`merge_join`] emits; with
 /// none it emits nothing.
 ///
-/// It is a k-way merge that skips what can't match. A min-heap of each
-/// input's next key says which input is furthest behind in O(log k), and its
-/// working memory is O(k). Beside the heap it holds the largest of those
-/// keys. No smaller key can be in every input, which settles both of the
-/// heap's cases:
+/// It is a carousel. It goes round the inputs holding the largest next key it
+/// has seen, and moves each input up to that key: no smaller key can be in
+/// every input. An input that lands on the largest is counted; one that lands
+/// past it holds the largest now, and the count starts again. When the count
+/// reaches every input, the key joins and they all move on a row.
 ///
-/// - While the heap's top is below the largest, the top's input can't match
-///   until it reaches it. So the input moves straight there, and the heap
-///   sifts once however many rows that passes.
-/// - When the top is the largest, every input is at that key. It joins, every
-///   input moves on a row, and the `k` new keys are made a heap again in
-///   O(k), where sifting each in would take O(k log k).
-///
-/// The heap holds a clone of each input's next key, not a reference to it. A
-/// sift compares its way down the heap, and each comparison's outcome picks
-/// the next entry to read. Through a reference, every one of those steps
-/// reads the entry and then the key it points to; with the key in the entry,
-/// it reads the entry alone. So it suits keys that are cheap to clone.
+/// Every visit moves an input at least a row or adds to the count, and a
+/// count runs to `k` once for each key joined, so it compares O(n) keys for
+/// `n` rows, with no factor of `k`. Its working memory is O(k).
 ///
 /// Unsorted inputs lose matches, and so does an input that repeats a key.
-/// Debug builds panic on either, in the rows it moves over one at a time.
-pub fn multiway_merge_join<K: Ord + Clone, V>(
-    inputs: &[&[(K, V)]],
-    mut emit: impl FnMut(&[&(K, V)]),
-) {
+/// Debug builds panic on either, in the rows it moves over.
+pub fn multiway_merge_join<K: Ord, V>(inputs: &[&[(K, V)]], mut emit: impl FnMut(&[&(K, V)])) {
     let k = inputs.len();
     let mut rest = inputs.to_vec();
     if k == 0 || rest.iter().any(|rows| rows.is_empty()) {
         return;
     }
     let mut picked = Vec::with_capacity(k);
-    // Each input's next key and the input it came from, smallest key on top.
-    let mut heads: BinaryHeap<_> = rest
-        .iter()
-        .enumerate()
-        .map(|(i, rows)| Reverse((rows[0].0.clone(), i)))
-        .collect();
-    // The largest of those keys: no smaller key is in every input.
-    let mut largest = rest.iter().map(|rows| &rows[0].0).max().unwrap().clone();
-    loop {
-        let Reverse((smallest, i)) = heads.peek().unwrap();
-        if *smallest < largest {
-            // Input `i` can't match before `largest`: move it there.
-            let i = *i;
-            rest[i] = seek(rest[i], &largest, i);
-            // Once any input runs out, no later key is in all of them.
-            let Some((next, _)) = rest[i].first() else {
-                return;
-            };
-            // It is at `largest` or past it, so its key is the largest now.
-            largest = next.clone();
-            // Replace the top's key in place: one sift down.
-            heads.peek_mut().unwrap().0.0 = next.clone();
-            continue;
+    // The largest next key seen, and how many inputs in a row are at it.
+    let mut largest = &rest[0][0].0;
+    let mut at_it = 0;
+    for i in (0..k).cycle() {
+        // Move input `i` up to the largest: no smaller key is in every input.
+        let at = rest[i].iter().position(|row| row.0 >= *largest);
+        debug_assert!(
+            in_order(&rest[i][..at.map_or(rest[i].len(), |at| at + 1)]),
+            "input {i}'s keys don't strictly increase"
+        );
+        // Once any input runs out, no later key is in all of them.
+        let Some(at) = at else {
+            return;
+        };
+        rest[i] = &rest[i][at..];
+        // It lands on the largest, or past it, which makes its key the largest.
+        let key = &rest[i][0].0;
+        if key == largest {
+            at_it += 1;
+        } else {
+            largest = key;
+            at_it = 1;
         }
-        // The smallest next key is the largest, so every input is at it.
-        picked.clear();
-        picked.extend(rest.iter().map(|rows| &rows[0]));
-        emit(&picked);
-        // Every input moves on a row, and their next keys make a new heap.
-        let mut entries = std::mem::take(&mut heads).into_vec();
-        for Reverse((key, i)) in &mut entries {
-            rest[*i] = &rest[*i][1..];
-            let Some((next, _)) = rest[*i].first() else {
-                return;
-            };
-            debug_assert!(next > key, "input {i}'s keys don't strictly increase");
-            *key = next.clone();
-            if *key > largest {
-                largest = key.clone();
+        if at_it == k {
+            // Every input is at the largest: it joins, and they all move on.
+            picked.clear();
+            picked.extend(rest.iter().map(|rows| &rows[0]));
+            emit(&picked);
+            for (i, rows) in rest.iter_mut().enumerate() {
+                debug_assert!(
+                    in_order(&rows[..rows.len().min(2)]),
+                    "input {i}'s keys don't strictly increase"
+                );
+                *rows = &rows[1..];
             }
+            if rest.iter().any(|rows| rows.is_empty()) {
+                return;
+            }
+            at_it = 0;
         }
-        heads = BinaryHeap::from(entries);
     }
 }
 
-/// `rows` from the first row whose key is at least `target`: a row at a time
-/// for [`STEPS`] rows, then galloping 1, 2, 4, … rows ahead and
-/// binary-searching the last stride, as [`leapfrog_join`](super::leapfrog_join)
-/// seeks. `input` is which input they are, for a debug build's panic.
-fn seek<'a, K: Ord, V>(mut rows: &'a [(K, V)], target: &K, input: usize) -> &'a [(K, V)] {
-    for _ in 0..STEPS {
-        match rows {
-            [(key, _), after @ ..] if key < target => {
-                debug_assert!(
-                    after.first().is_none_or(|next| next.0 > *key),
-                    "input {input}'s keys don't strictly increase"
-                );
-                rows = after;
-            }
-            _ => return rows,
-        }
-    }
-    // Every row before `bound / 2` is below `target`, and `rows[bound]`, if
-    // there is one, isn't.
-    let mut bound = 1;
-    while bound < rows.len() && rows[bound].0 < *target {
-        bound *= 2;
-    }
-    let start = bound / 2;
-    let end = rows.len().min(bound);
-    &rows[start + rows[start..end].partition_point(|row| row.0 < *target)..]
+/// Whether `rows`' keys strictly increase, as a join's inputs have to.
+fn in_order<K: Ord, V>(rows: &[(K, V)]) -> bool {
+    rows.is_sorted_by(|a, b| a.0 < b.0)
 }
 
 /// Joins the inputs the way a left-deep plan of binary merge joins does when
@@ -252,10 +208,11 @@ mod tests {
         assert!(made < 200, "{made} comparisons");
     }
 
-    /// Ten keys spread through the middle input: the other two move from one
-    /// to the next, and the rows between are galloped over, not read.
+    /// Ten keys spread through the middle input: the other two are read up
+    /// to the last of them, each row once, and no further. A debug build
+    /// compares each row once more, to check the input's order.
     #[test]
-    fn skips_what_cant_match() {
+    fn reads_each_row_it_passes_once() {
         let all: Vec<(Counted, ())> = (0..65_536).map(|i| (Counted(i), ())).collect();
         let ten: Vec<(Counted, ())> = (0..10).map(|i| (Counted(i * 6_553 + 17), ())).collect();
         let inputs: [&[(Counted, ())]; 3] = [&all, &ten, &all];
@@ -265,14 +222,20 @@ mod tests {
             emitted
         });
         assert_eq!(emitted, 10);
-        assert!(made < 2_000, "{made} comparisons");
+        // Both long inputs up to the tenth key, 58,994, and little else.
+        let passed = 2 * 58_995;
+        let checked = if cfg!(debug_assertions) { passed } else { 0 };
+        assert!(
+            (passed..passed + checked + 100).contains(&made),
+            "{made} comparisons"
+        );
     }
 
-    /// When every input has every key there is nothing to skip, and a round
-    /// costs a few comparisons an input: making a heap of the next keys, not
-    /// sifting each one in.
+    /// When every input has every key, each row costs two comparisons: one
+    /// to find it isn't below the largest, and one to find it is the largest.
+    /// A debug build makes a third, to check the input's order.
     #[test]
-    fn a_round_every_input_is_in_costs_a_few_comparisons_an_input() {
+    fn a_row_every_input_has_costs_two_comparisons() {
         let rows: Vec<(Counted, ())> = (0..1_024).map(|i| (Counted(i), ())).collect();
         let inputs = vec![rows.as_slice(); 64];
         let (made, emitted) = comparisons(|| {
@@ -281,8 +244,9 @@ mod tests {
             emitted
         });
         assert_eq!(emitted, 1_024);
-        let a_row = made as f64 / (64.0 * 1_024.0);
-        assert!(a_row < 5.0, "{a_row} comparisons a row");
+        let a_row = if cfg!(debug_assertions) { 3 } else { 2 };
+        assert!(made <= a_row * 64 * 1_024, "{made} comparisons");
+        assert!(made > (a_row - 1) * 64 * 1_024, "{made} comparisons");
     }
 
     /// Unchecked, the join would step past input 0's second row at key 1 as

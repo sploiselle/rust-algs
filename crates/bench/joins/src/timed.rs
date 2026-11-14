@@ -141,10 +141,10 @@ impl Join for SortMerge {
 }
 
 /// `multiway_merge_join`.
-pub struct Heap;
+pub struct Carousel;
 
-impl Join for Heap {
-    const NAME: &'static str = "heap";
+impl Join for Carousel {
+    const NAME: &'static str = "carousel";
 
     fn run<S: Sink>(data: &Prepared, out: &mut S) {
         let Prepared::Multi { inputs, .. } = data else {

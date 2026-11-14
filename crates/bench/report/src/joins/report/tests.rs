@@ -766,7 +766,7 @@ fn a_table_of_two_groups_cites_the_later_of_their_commits() {
         run("multiway_sparse", 86_400_000, "bbbbbbb000", false, RUSTC),
     );
     let files: HashMap<String, String> = render(&results).into_iter().collect();
-    assert!(files["heap_vs_scan.md"].contains("rust-algs bbbbbbb · 1970-01-02"));
+    assert!(files["carousel_vs_scan.md"].contains("rust-algs bbbbbbb · 1970-01-02"));
     assert!(files["selective.md"].contains("rust-algs aaaaaaa ·"));
 }
 
@@ -905,19 +905,19 @@ fn facts_mark_noisy_timings_and_unsettled_crossovers() {
             ..timing(0)
         },
     );
-    // The heap is clearly slower at 2 and 4 inputs, overlaps the scan at 8,
+    // The carousel is clearly slower at 2 and 4 inputs, overlaps the scan at 8,
     // and is clearly faster from 16.
-    let sparse = |timings: &mut HashMap<Key, Timing>, heap_at_8| {
-        for (k, heap) in [
+    let sparse = |timings: &mut HashMap<Key, Timing>, carousel_at_8| {
+        for (k, carousel) in [
             (2, 1100.0),
             (4, 1100.0),
-            (8, heap_at_8),
+            (8, carousel_at_8),
             (16, 900.0),
             (32, 900.0),
             (64, 900.0),
         ] {
             let at = |alg| lookup("multiway_sparse", alg, k);
-            timings.insert(at(Algorithm::Heap), around(heap, 0));
+            timings.insert(at(Algorithm::Carousel), around(carousel, 0));
             timings.insert(at(Algorithm::Scan), around(1005.0, 0));
         }
     };
@@ -932,15 +932,15 @@ fn facts_mark_noisy_timings_and_unsettled_crossovers() {
     assert!(row("hash_ns_4M").contains('†'), "{}", row("hash_ns_4M"));
     assert!(row("sort_merge_over_hash_4M").contains('†'));
     assert!(!row("hash_ns_1M").contains('†'));
-    assert!(row("heap_scan_crossover_sparse_k").contains("| 8–16† |"));
-    assert!(page.contains("heap_scan_crossover_sparse_k."), "{page}");
+    assert!(row("carousel_scan_crossover_sparse_k").contains("| 8–16† |"));
+    assert!(page.contains("carousel_scan_crossover_sparse_k."), "{page}");
 
     // Clearly faster at 8 too settles it there.
     sparse(&mut timings, 900.0);
     let page = facts(&results(timings));
     let row = page
         .lines()
-        .find(|line| line.starts_with("| heap_scan_crossover_sparse_k |"));
+        .find(|line| line.starts_with("| carousel_scan_crossover_sparse_k |"));
     assert!(row.unwrap().contains("| 8 |"));
 }
 
@@ -1138,7 +1138,7 @@ fn a_timing_caption_says_whether_its_cases_rotated() {
     for file in ["one_to_one.md", "selective.md", "all.md", "facts.md"] {
         assert!(rotated(file) && !same(file), "{file}");
     }
-    for file in ["heap_vs_scan.md", "heap_vs_plan.md", "leapfrog.md"] {
+    for file in ["carousel_vs_scan.md", "carousel_vs_plan.md", "leapfrog.md"] {
         assert!(same(file) && !rotated(file), "{file}");
     }
     let skips = |file: &str| files[file].contains(LEAPFROG_SELECTIVE);

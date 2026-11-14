@@ -160,15 +160,16 @@ fn multiway_memory_follows_k_not_rows() {
     for n in [1 << 10, 1 << 14] {
         let rows = rows(n);
         for k in [2, 3, 8] {
-            let heap = multiway_usage(k, &rows, |inputs, emit| multiway_merge_join(inputs, emit));
+            let carousel =
+                multiway_usage(k, &rows, |inputs, emit| multiway_merge_join(inputs, emit));
             let leapfrog = multiway_usage(k, &rows, |inputs, emit| leapfrog_join(inputs, emit));
             let scan = multiway_usage(k, &rows, |inputs, emit| {
                 multiway_merge_join_by_scan(inputs, emit);
             });
             assert_eq!(
-                (heap.peak_bytes, heap.allocations),
-                (40 * k, 3),
-                "heap, k = {k}, n = {n}"
+                (carousel.peak_bytes, carousel.allocations),
+                (24 * k, 2),
+                "carousel, k = {k}, n = {n}"
             );
             assert_eq!(
                 (leapfrog.peak_bytes, leapfrog.allocations),

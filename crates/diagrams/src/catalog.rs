@@ -91,7 +91,7 @@ pub fn all() -> Vec<Figure> {
         binary::nested_loop(),
         binary::hash(),
         merges::merge_join_steps(),
-        merges::heap_merge(),
+        merges::carousel_join(),
         leapfrog::leapfrog_seeks(),
     ];
     for f in &mut figures {

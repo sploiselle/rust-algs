@@ -17,14 +17,13 @@
 //!   inputs first.
 //!
 //! The merge extends to any number of sorted inputs joined on one key.
-//! [`multiway_merge_join`] keeps each input's next key in a binary heap, whose
-//! top is the input furthest behind, and joins them all in one pass, with no
-//! intermediate results, moving each input past the keys the others have
-//! already left behind. [`cascade_merge_join`] joins them two at a time
+//! [`multiway_merge_join`] goes round the inputs, moving each up to the
+//! largest next key it has seen, and joins them all in one pass, with no
+//! intermediate results. [`cascade_merge_join`] joins them two at a time
 //! instead, the way a plan of binary joins does when it materializes each
-//! result. [`leapfrog_join`] needs no heap: the input furthest behind seeks to
-//! the key of the input furthest ahead, so it jumps past keys some input lacks
-//! in one seek instead of reading them one by one.
+//! result. [`leapfrog_join`] keeps the inputs in order: the one furthest
+//! behind seeks to the key of the one furthest ahead, so it jumps past keys
+//! some input lacks in one seek instead of reading them one by one.
 //!
 //! ## Rows and output
 //!
@@ -47,7 +46,7 @@
 //! | [`hash_join`] | `n` inserts, `m` lookups | a table of the build side's `n` rows | keys that hash |
 //! | [`merge_join`] | at most `n + m` comparisons | none | both inputs sorted |
 //! | [`sort_merge_join`] | `O(n log n + m log m)` | the inputs, owned | keys that order |
-//! | [`multiway_merge_join`] | `O(N log k)` | `O(k)` | every input sorted |
+//! | [`multiway_merge_join`] | `O(N)` | `O(k)` | every input sorted |
 //! | [`cascade_merge_join`] | each binary join's, on each result | two consecutive results, the last the whole output | every input sorted, rows that clone |
 //! | [`leapfrog_join`] | at most `k·u` seeks, each `O(log d)` to skip `d` rows | `O(k)` | every input sorted |
 //!

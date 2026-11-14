@@ -167,29 +167,29 @@ pub const TABLES: &[Table] = {
             },
         },
         Table {
-            file: "heap_vs_scan.md",
+            file: "carousel_vs_scan.md",
             note: None,
             kind: Kind::Grid {
                 rows: "inputs",
                 metric: Metric::Time,
                 columns: &[
-                    column("multiway_dense", Heap, "dense heap"),
+                    column("multiway_dense", Carousel, "dense carousel"),
                     column("multiway_dense", Scan, "dense scan"),
-                    column("multiway_sparse", Heap, "sparse heap"),
+                    column("multiway_sparse", Carousel, "sparse carousel"),
                     column("multiway_sparse", Scan, "sparse scan"),
                 ],
             },
         },
         Table {
-            file: "heap_vs_plan.md",
+            file: "carousel_vs_plan.md",
             note: None,
             kind: Kind::Grid {
                 rows: "inputs",
                 metric: Metric::Time,
                 columns: &[
-                    column("multiway_dense", Heap, "dense heap"),
+                    column("multiway_dense", Carousel, "dense carousel"),
                     column("multiway_dense", CascadeUnplanned, "dense binary plan"),
-                    column("multiway_half_shared", Heap, "half-shared heap"),
+                    column("multiway_half_shared", Carousel, "half-shared carousel"),
                     column(
                         "multiway_half_shared",
                         CascadeUnplanned,
@@ -205,9 +205,9 @@ pub const TABLES: &[Table] = {
                 rows: "inputs",
                 metric: Metric::Time,
                 columns: &[
-                    column("multiway_dense", Heap, "dense heap"),
+                    column("multiway_dense", Carousel, "dense carousel"),
                     column("multiway_dense", Leapfrog, "dense leapfrog"),
-                    column("multiway_sparse", Heap, "sparse heap"),
+                    column("multiway_sparse", Carousel, "sparse carousel"),
                     column("multiway_sparse", Leapfrog, "sparse leapfrog"),
                 ],
             },
@@ -219,7 +219,7 @@ pub const TABLES: &[Table] = {
                 rows: "rows in A and B",
                 metric: Metric::Time,
                 columns: &[
-                    column("multiway_selective", Heap, "heap"),
+                    column("multiway_selective", Carousel, "carousel"),
                     column("multiway_selective", Leapfrog, "leapfrog"),
                 ],
             },
@@ -232,9 +232,9 @@ pub(super) const BINARY_PLAN_PEAKS: &str = "The binary plans' peaks are bytes re
      the unfilled capacity of each intermediate Vec, which grows by doubling, and during a \
      realloc that moves one, the block it moves from.";
 
-/// The heap against the two binary plans, in time and in memory.
+/// The carousel against the two binary plans, in time and in memory.
 pub(super) const SELECTIVE: &[Column] = &[
-    column("multiway_selective", Algorithm::Heap, "heap"),
+    column("multiway_selective", Algorithm::Carousel, "carousel"),
     column(
         "multiway_selective",
         Algorithm::CascadePlanned,

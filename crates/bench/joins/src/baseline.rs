@@ -1,14 +1,14 @@
 //! A control for the comparisons: a join the benchmarks measure the library's
 //! against, not one the post teaches.
 
-/// A k-way merge join with no heap and no skipping, O(k) per step: what
+/// A k-way merge join that passes over nothing, O(k) per step: what
 /// [`multiway_merge_join`](algs::join::multiway_merge_join) is measured
-/// against, to say what its heap and its skipping are worth.
+/// against, to say what moving each input up to the largest key is worth.
 ///
 /// Each round it takes the rows at the smallest next key. One pass over
 /// every input's next row finds that key, and notices an input that has run
 /// out, whose `None` sorts first; a second takes the row at it from each
-/// input whose next key it is. It emits what the heap join emits, in the
+/// input whose next key it is. It emits what that join emits, in the
 /// same order. A scan's constant factor depends on how its passes compile,
 /// and the first is written as one pass so that it compiles to a tight
 /// loop.
@@ -71,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn the_scan_agrees_with_the_heap() {
+    fn the_scan_agrees_with_the_carousel() {
         let mut rng = Rng::seeded("baseline/scan");
         for _ in 0..CASES {
             let keys = 1 + rng.below(16);

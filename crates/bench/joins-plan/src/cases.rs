@@ -48,7 +48,7 @@ pub enum Algorithm {
     /// materialize unsorted input before it can sort it.
     SortMerge,
     /// `multiway_merge_join`.
-    Heap,
+    Carousel,
     /// [`bench_joins::baseline::multiway_merge_join_by_scan`].
     Scan,
     /// `leapfrog_join`; on two inputs, on both sorted, as `Merge` takes them.
@@ -71,7 +71,7 @@ impl Algorithm {
             Algorithm::HashSipHash => timed::HashSipHash::NAME,
             Algorithm::Merge => timed::Merge::NAME,
             Algorithm::SortMerge => timed::SortMerge::NAME,
-            Algorithm::Heap => timed::Heap::NAME,
+            Algorithm::Carousel => timed::Carousel::NAME,
             Algorithm::Scan => timed::Scan::NAME,
             Algorithm::Leapfrog => timed::Leapfrog::NAME,
             Algorithm::CascadePlanned => timed::CascadePlanned::NAME,
@@ -88,7 +88,7 @@ impl Algorithm {
             Algorithm::HashSipHash => "hash, SipHash",
             Algorithm::Merge => "merge (sorted input)",
             Algorithm::SortMerge => "sort-merge",
-            Algorithm::Heap => "heap",
+            Algorithm::Carousel => "carousel",
             Algorithm::Scan => "scan",
             Algorithm::Leapfrog => "leapfrog",
             Algorithm::CascadePlanned => "binary plan (smallest first)",
@@ -105,7 +105,7 @@ impl Algorithm {
             Algorithm::HashSipHash => timed::HashSipHash::runs_at(param),
             Algorithm::Merge => timed::Merge::runs_at(param),
             Algorithm::SortMerge => timed::SortMerge::runs_at(param),
-            Algorithm::Heap => timed::Heap::runs_at(param),
+            Algorithm::Carousel => timed::Carousel::runs_at(param),
             Algorithm::Scan => timed::Scan::runs_at(param),
             Algorithm::Leapfrog => timed::Leapfrog::runs_at(param),
             Algorithm::CascadePlanned => timed::CascadePlanned::runs_at(param),
@@ -136,7 +136,7 @@ impl Algorithm {
             Algorithm::HashSipHash => timed::HashSipHash::run(data, out),
             Algorithm::Merge => timed::Merge::run(data, out),
             Algorithm::SortMerge => timed::SortMerge::run(data, out),
-            Algorithm::Heap => timed::Heap::run(data, out),
+            Algorithm::Carousel => timed::Carousel::run(data, out),
             Algorithm::Scan => timed::Scan::run(data, out),
             Algorithm::Leapfrog => timed::Leapfrog::run(data, out),
             Algorithm::CascadePlanned => timed::CascadePlanned::run(data, out),
@@ -395,15 +395,11 @@ pub fn memory_claim(alg: Algorithm, data: &Data) -> Option<Claim> {
         (Hash | HashSorted | HashSipHash, Data::Binary(w)) => Some(Claim::table(w.left.len())),
         // The two copies, sorted in place. Both inputs here are non-empty.
         (SortMerge, Data::Binary(w)) => exact(size_of::<Row>() * (w.left.len() + w.right.len()), 2),
-        // Plus the heap of (next key, input): 40 B an input.
-        (Heap, Data::Multi(w)) => {
-            exact(w.inputs.len() * (per_input + size_of::<(u64, usize)>()), 3)
-        }
         // Plus the inputs' order in the cycle: 32 B an input.
         (Leapfrog, Data::Multi(w)) => exact(w.inputs.len() * (per_input + size_of::<usize>()), 3),
         (Leapfrog, Data::Binary(_)) => exact(2 * (per_input + size_of::<usize>()), 3),
-        // 24 B an input.
-        (Scan, Data::Multi(w)) => exact(w.inputs.len() * per_input, 2),
+        // Nothing more: 24 B an input.
+        (Carousel | Scan, Data::Multi(w)) => exact(w.inputs.len() * per_input, 2),
         _ => None,
     }
 }
