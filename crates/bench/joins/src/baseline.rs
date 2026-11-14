@@ -1,17 +1,17 @@
 //! A control for the comparisons: a join the benchmarks measure the library's
 //! against, not one the post teaches.
 
-/// [`multiway_merge_join`](algs::join::multiway_merge_join) with the heap
-/// replaced by scans of every input's next key, O(k) per step.
+/// A k-way merge join with no heap and no skipping, O(k) per step: what
+/// [`multiway_merge_join`](algs::join::multiway_merge_join) is measured
+/// against, to say what its heap and its skipping are worth.
 ///
-/// It differs from it only in how it finds the inputs at the smallest key:
-/// one pass over every input's next row finds the key, and notices an input
-/// that has run out, whose `None` sorts first; a second takes the row at it
-/// from each input whose next key it is. The heap finds them at its top
-/// instead, in O(log k) each. Everything else is the same, and so is the
-/// memory but for the heap's, so the two time the heap. A scan's constant
-/// factor depends on how its passes compile, and the first is written as one
-/// pass so that it compiles to a tight loop.
+/// Each round it takes the rows at the smallest next key. One pass over
+/// every input's next row finds that key, and notices an input that has run
+/// out, whose `None` sorts first; a second takes the row at it from each
+/// input whose next key it is. It emits what the heap join emits, in the
+/// same order. A scan's constant factor depends on how its passes compile,
+/// and the first is written as one pass so that it compiles to a tight
+/// loop.
 pub fn multiway_merge_join_by_scan<K: Ord, V>(
     inputs: &[&[(K, V)]],
     mut emit: impl FnMut(&[&(K, V)]),

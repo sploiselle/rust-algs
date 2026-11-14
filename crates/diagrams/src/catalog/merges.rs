@@ -172,35 +172,17 @@ pub(super) fn merge_join_steps() -> Figure {
     }
 }
 
-/// A heap entry as the code's heap holds it: an input's next key, and the
-/// input. Ties on the key go to the lower input.
+/// A heap entry: an input's next key, and the input.
 type Entry = (u64, usize);
 
 /// What each heap operation compared, as pairs of entries.
 type Compared = Vec<(Entry, Entry)>;
 
-/// `BinaryHeap::push` on a min-heap: the entry goes in last and moves up
-/// past every parent larger than it.
-fn push(heap: &mut Vec<Entry>, e: Entry, compared: &mut Compared) {
-    heap.push(e);
-    let mut hole = heap.len() - 1;
-    while hole > 0 {
-        let parent = (hole - 1) / 2;
-        compared.push((heap[hole], heap[parent]));
-        if heap[hole] >= heap[parent] {
-            break;
-        }
-        heap.swap(hole, parent);
-        hole = parent;
-    }
-}
-
-/// The sift down `PeekMut` does when the top is replaced: at each level the
-/// smaller child, then the entry against it. Returns where the entry ends up.
-fn sift_down(heap: &mut [Entry], compared: &mut Compared) -> usize {
+/// The sift down a min-heap does from `hole`: at each level the smaller
+/// child, then the entry against it. Returns where the entry ends up.
+fn sift_down(heap: &mut [Entry], mut hole: usize, compared: &mut Compared) -> usize {
     let end = heap.len();
-    let mut hole = 0;
-    let mut child = 1;
+    let mut child = 2 * hole + 1;
     while child + 2 <= end {
         compared.push((heap[child], heap[child + 1]));
         if heap[child + 1] <= heap[child] {
@@ -224,41 +206,12 @@ fn sift_down(heap: &mut [Entry], compared: &mut Compared) -> usize {
     hole
 }
 
-/// `BinaryHeap::pop`: the last entry takes the top's place, goes down by the
-/// smaller child to the bottom, then up. Returns where it ends up, if any
-/// entry is left.
-fn pop(heap: &mut Vec<Entry>, compared: &mut Compared) -> Option<usize> {
-    let last = heap.pop().expect("the heap has a top");
-    if heap.is_empty() {
-        return None;
+/// `BinaryHeap::from` a vector: every entry that has a child sifts down, the
+/// last of them first.
+fn heapify(heap: &mut [Entry], compared: &mut Compared) {
+    for hole in (0..heap.len() / 2).rev() {
+        sift_down(heap, hole, compared);
     }
-    heap[0] = last;
-    let end = heap.len();
-    let mut hole = 0;
-    let mut child = 1;
-    while child + 2 <= end {
-        compared.push((heap[child], heap[child + 1]));
-        if heap[child + 1] <= heap[child] {
-            child += 1;
-        }
-        heap.swap(hole, child);
-        hole = child;
-        child = 2 * hole + 1;
-    }
-    if child + 1 == end {
-        heap.swap(hole, child);
-        hole = child;
-    }
-    while hole > 0 {
-        let parent = (hole - 1) / 2;
-        compared.push((heap[hole], heap[parent]));
-        if heap[hole] >= heap[parent] {
-            break;
-        }
-        heap.swap(hole, parent);
-        hole = parent;
-    }
-    Some(hole)
 }
 
 /// The pairs, each smaller first, sorted: what was compared, whichever
@@ -282,10 +235,16 @@ fn compared_line(names: &[&'static str], (x, y): (Entry, Entry)) -> Rich {
     entry(x).then(Span::value(sign)).then(entry(y))
 }
 
-/// The leapfrog inputs merged with a heap, a step per row it takes: the top
-/// leaves, its input's next key goes in at the top, and sifts down. The heap's
-/// tree and its comparisons are read from the log: every comparison the
-/// drawn heap would make, pushing, sifting or popping, is one the code made.
+/// The leapfrog inputs joined with a heap, a step per turn of its loop. While
+/// the top is below the largest next key, the top's input moves up to it and
+/// its new key sifts down. When the top is the largest, the key joins, every
+/// input moves on a row and their next keys make a new heap.
+///
+/// The drawn heap is one the figure keeps for itself, and the log holds it to
+/// the code: every turn starts with the code comparing the drawn top with the
+/// drawn largest, every row an input moves over is one the code compared with
+/// the largest, every comparison the drawn heap makes is one the code made
+/// then, and the code emits what the figure joins.
 pub(super) fn heap_merge() -> Figure {
     let (names, inputs) = accounts();
     let k = inputs.len();
@@ -298,195 +257,281 @@ pub(super) fn heap_merge() -> Figure {
     // comparisons, which name the row a key is a clone of.
     log.retain(|entry| !matches!(entry, Logged::Clone(_)));
     let entry = |at: At| -> Entry { (inputs[at.input][at.row], at.input) };
-    // The heap's comparisons from `i` up to the next `==` or emit, leaving
-    // out any with a row in `left`, rows that have left the heap: debug
-    // builds check each input's next key against the round's key.
-    let heap_cmps = |i: usize, left: &[At]| -> (Compared, usize) {
+    // The comparisons through `cmp` from `i`, and where they end. Among them
+    // are the heap's; the rest check an input's order or look for the largest.
+    let cmps = |i: usize| -> (Compared, usize) {
         let mut c = Vec::new();
         let mut j = i;
         while let Some(Logged::Cmp { a, b, .. }) = log.get(j) {
-            if !left.contains(a) && !left.contains(b) {
-                c.push((entry(*a), entry(*b)));
-            }
+            c.push((entry(*a), entry(*b)));
             j += 1;
         }
         (c, j)
     };
+    let made_all = |drawn: &Compared, made: &Compared| {
+        let made = pairs(made);
+        pairs(drawn).iter().all(|pair| made.contains(pair))
+    };
+    let panel = |drawn: &Compared| -> Vec<Rich> {
+        drawn.iter().map(|&c| compared_line(&names, c)).collect()
+    };
+    let key_of = |t: usize, row: usize| Span::value(inputs[t][row].to_string());
 
     let mut d = Tracks::new(
-        "A heap merge takes the smallest next key, then sifts the input's next one in",
+        "A heap join moves the input furthest behind up to the largest next key",
         names
             .iter()
             .zip(&inputs)
             .map(|(n, keys)| Track::input(n, keys.clone()))
             .collect(),
     );
-    let mut heap = Vec::new();
-    let mut sim = Vec::new();
-    for (t, keys) in inputs.iter().enumerate() {
-        push(&mut heap, (keys[0], t), &mut sim);
-    }
-    let (made, mut i) = heap_cmps(0, &[]);
-    assert_eq!(
-        pairs(&made),
-        pairs(&sim),
-        "the pushes compare what the drawn heap does"
-    );
     let mut cursors = vec![0; k];
+    let mut heap: Vec<Entry> = (0..k).map(|t| (inputs[t][0], t)).collect();
+    let mut drawn = Vec::new();
+    heapify(&mut heap, &mut drawn);
+    let (made, mut i) = cmps(0);
+    assert!(
+        made_all(&drawn, &made),
+        "making the heap compares what the drawn heap does"
+    );
+    // `Iterator::max` keeps the last of equal keys.
+    let mut largest = (0..k)
+        .map(|t| At { input: t, row: 0 })
+        .max_by_key(|&at| entry(at).0)
+        .unwrap();
     d.frame(TracksFrame {
         cursors: on(cursors.clone()),
+        target: Some((entry(largest).0, false)),
         heap: Some(HeapTree {
             entries: heap.clone(),
             new: None,
         }),
-        panel: made.iter().map(|&c| compared_line(&names, c)).collect(),
-        narration: rich!["The heap starts with each input's first key, smallest on top."],
+        panel: panel(&drawn),
+        narration: rich![
+            "The heap starts with each input's first key, smallest on top. The largest of them is ",
+            name(names[largest.input]),
+            "'s ",
+            key_of(largest.input, largest.row),
+            ", and no smaller key can be in every input."
+        ],
         ..TracksFrame::default()
     });
 
     let mut joined = Vec::new();
-    let mut key_row: Option<At> = None;
-    let mut taken: Vec<usize> = Vec::new();
-    let mut takes = 0;
-    while i < log.len() {
-        let Logged::Eq { a, b, equal } = log[i] else {
-            panic!("a take starts with `==`, not {:?}", log[i]);
+    loop {
+        let Some(&Logged::Lt { a, b, below }) = log.get(i) else {
+            panic!("a turn starts by asking whether the top is below the largest");
         };
         i += 1;
-        let first = a == b;
-        if first {
-            key_row = Some(b);
-            taken.clear();
-        } else {
-            assert_eq!(
-                Some(b),
-                key_row,
-                "the next top is compared with the round's key"
-            );
-        }
-        if !equal {
-            // The round is over: it emits if every input had the key.
-            let emitted = matches!(log.get(i), Some(Logged::Emit(_)));
-            assert_eq!(
-                emitted,
-                taken.len() == k,
-                "only a key every input has joins"
-            );
-            if emitted {
-                i += 1;
-            }
-            continue;
-        }
-        let key = entry(b).0;
-        let t = a.input;
         assert_eq!(
             entry(a),
             heap[0],
-            "the top of the drawn heap is the one taken"
+            "the drawn top is the one the code asks about"
         );
-        assert_eq!(a.row, cursors[t], "an input's next row is taken");
-        taken.push(t);
-        cursors[t] += 1;
-        let next = inputs[t].get(cursors[t]).copied();
-        let mut sim = Vec::new();
-        let new = match next {
-            Some(n) => {
-                heap[0] = (n, t);
-                Some(sift_down(&mut heap, &mut sim))
-            }
-            None => pop(&mut heap, &mut sim),
-        };
-        let (made, j) = heap_cmps(i, &[a, b]);
         assert_eq!(
-            pairs(&made),
-            pairs(&sim),
-            "the sift compares what the drawn heap does"
+            b, largest,
+            "the drawn largest is the one the code compares it with"
         );
-        i = j;
-        takes += 1;
-
-        // Whether this take ends the round: the next `==` says the new top
-        // doesn't have the key.
-        let last = matches!(log.get(i), Some(Logged::Eq { equal: false, .. }));
-        let all = last && taken.len() == k;
-        if all {
-            joined.push(key);
-        }
-        let mut narration = if first {
-            rich![
+        let target = entry(largest).0;
+        if below {
+            // The top's input moves to the first key at or past the largest,
+            // a row at a time: each row is compared with the largest, and a
+            // debug build checks the next row against it.
+            let t = a.input;
+            let from = cursors[t];
+            let ended = loop {
+                match log.get(i) {
+                    Some(&Logged::Lt { a, b, below }) if a.input == t && b == largest => {
+                        assert_eq!(a.row, cursors[t], "the row compared is the input's next");
+                        i += 1;
+                        if !below {
+                            break false;
+                        }
+                        cursors[t] += 1;
+                    }
+                    Some(Logged::Cmp { a, b, .. }) if a.input == t && b.input == t => i += 1,
+                    None => break true,
+                    other => panic!("moving {} up to {target}: {other:?}", names[t]),
+                }
+            };
+            assert!(
+                cursors[t] - from <= 8,
+                "this figure's inputs are never galloped over"
+            );
+            if ended {
+                assert_eq!(cursors[t], inputs[t].len());
+                d.frame(TracksFrame {
+                    cursors: on(cursors.clone()),
+                    target: Some((target, false)),
+                    joined: joined.clone(),
+                    heap: Some(HeapTree {
+                        entries: heap.clone(),
+                        new: None,
+                    }),
+                    narration: rich![
+                        "The top, ",
+                        name(names[t]),
+                        "'s ",
+                        key_of(t, from),
+                        ", is below ",
+                        Span::value(target.to_string()),
+                        ", but ",
+                        name(names[t]),
+                        " runs out before it gets there. No later key is in every input, and the join ends."
+                    ],
+                    ..TracksFrame::default()
+                });
+                break;
+            }
+            largest = At {
+                input: t,
+                row: cursors[t],
+            };
+            heap[0] = entry(largest);
+            let mut drawn = Vec::new();
+            let new = sift_down(&mut heap, 0, &mut drawn);
+            let (made, j) = cmps(i);
+            assert!(
+                made_all(&drawn, &made),
+                "the sift compares what the drawn heap does"
+            );
+            i = j;
+            let mut narration = rich![
                 "The top, ",
                 name(names[t]),
                 "'s ",
-                Span::value(key.to_string()),
-                ", is the smallest next key, so ",
+                key_of(t, from),
+                ", is below ",
+                Span::value(target.to_string()),
+                ", so ",
                 name(names[t]),
-                " moves past it."
-            ]
-        } else {
-            rich![
-                "The new top, ",
-                name(names[t]),
-                "'s ",
-                Span::value(key.to_string()),
-                ", is the same key, so ",
-                name(names[t]),
-                " moves past it too."
-            ]
-        };
-        narration = match (next, new) {
-            (Some(n), Some(0)) => narration
-                .then(" Its next key, ")
-                .then(Span::value(n.to_string()))
-                .then(", goes in at the top and stays there."),
-            (Some(n), Some(_)) => {
+                " can't match before it. It moves straight to its first key at or past ",
+                Span::value(target.to_string()),
+                ", which is ",
+                key_of(t, cursors[t]),
+                "."
+            ];
+            narration = if new == 0 {
+                narration.then(" That key goes in at the top and stays there.")
+            } else {
                 let (rk, rt) = heap[0];
                 narration
-                    .then(" Its next key, ")
-                    .then(Span::value(n.to_string()))
-                    .then(", goes in at the top and sifts down below ")
+                    .then(" That key goes in at the top and sifts down below ")
                     .then(name(names[rt]))
                     .then("'s ")
                     .then(Span::value(rk.to_string()))
                     .then(".")
-            }
-            _ => narration
-                .then(" ")
-                .then(name(names[t]))
-                .then(" has no rows left, so it leaves the heap."),
+            };
+            d.frame(TracksFrame {
+                cursors: on(cursors.clone()),
+                target: Some((entry(largest).0, false)),
+                joined: joined.clone(),
+                heap: Some(HeapTree {
+                    entries: heap.clone(),
+                    new: Some(new),
+                }),
+                panel: panel(&drawn),
+                narration,
+                ..TracksFrame::default()
+            });
+            continue;
+        }
+
+        // The top is the largest, so every input is at it.
+        let Some(Logged::Emit(emitted)) = log.get(i) else {
+            panic!("with the top at the largest, the key joins");
         };
-        if all {
-            narration = narration
-                .then(" Every input had ")
-                .then(Span::value(key.to_string()))
-                .then(", so it's joined.");
+        i += 1;
+        let here: Vec<At> = cursors
+            .iter()
+            .enumerate()
+            .map(|(input, &row)| At { input, row })
+            .collect();
+        assert_eq!(emitted, &here, "the code joins the rows the figure is at");
+        joined.push(target);
+        // Every input moves on a row, in the order the heap's array holds
+        // them, and the first to run out ends the join.
+        let before = heap.clone();
+        let mut ended = None;
+        for e in &mut heap {
+            let t = e.1;
+            cursors[t] += 1;
+            if cursors[t] == inputs[t].len() {
+                ended = Some(t);
+                break;
+            }
+            e.0 = inputs[t][cursors[t]];
+            if e.0 > entry(largest).0 {
+                largest = At {
+                    input: t,
+                    row: cursors[t],
+                };
+            }
         }
-        if heap.len() < k {
-            narration = narration
-                .then(" With an input gone, no later key is in every input, and the join ends.");
+        let (made, j) = cmps(i);
+        i = j;
+        let narration = rich![
+            "The top, ",
+            name(names[a.input]),
+            "'s ",
+            Span::value(target.to_string()),
+            ", is the largest next key, so every input is at ",
+            Span::value(target.to_string()),
+            " and it's joined."
+        ];
+        if let Some(t) = ended {
+            d.frame(TracksFrame {
+                cursors: on(cursors.clone()),
+                target: Some((target, true)),
+                joined: joined.clone(),
+                heap: Some(HeapTree {
+                    entries: before,
+                    new: None,
+                }),
+                narration: narration
+                    .then(" Each input moves on a row, and ")
+                    .then(name(names[t]))
+                    .then(" has none left. No later key is in every input, and the join ends."),
+                ..TracksFrame::default()
+            });
+            break;
         }
+        let mut drawn = Vec::new();
+        heapify(&mut heap, &mut drawn);
+        assert!(
+            made_all(&drawn, &made),
+            "making the heap again compares what the drawn heap does"
+        );
+        let mut narration = narration.then(" Each input moves on a row, and their next keys, ");
+        for (n, t) in (0..k).enumerate() {
+            let sep = match n {
+                0 => "",
+                n if n + 1 == k => " and ",
+                _ => ", ",
+            };
+            narration = narration.then(sep).then(key_of(t, cursors[t]));
+        }
+        narration = narration
+            .then(", make a new heap. The largest is ")
+            .then(name(names[largest.input]))
+            .then("'s ")
+            .then(key_of(largest.input, largest.row))
+            .then(".");
         d.frame(TracksFrame {
             cursors: on(cursors.clone()),
-            target: Some((key, all)),
+            target: Some((target, true)),
             joined: joined.clone(),
             heap: Some(HeapTree {
                 entries: heap.clone(),
-                new,
+                new: None,
             }),
-            panel: made.iter().map(|&c| compared_line(&names, c)).collect(),
+            panel: panel(&drawn),
             narration,
             ..TracksFrame::default()
         });
     }
+    assert_eq!(i, log.len(), "the figure draws everything the code did");
     assert_eq!(joined, common(&inputs));
-    let last = *inputs[2].last().unwrap();
-    assert_eq!(
-        takes,
-        inputs
-            .iter()
-            .map(|i| i.iter().filter(|&&x| x <= last).count())
-            .sum::<usize>(),
-        "it takes every row of every input up to C's last key"
-    );
     Figure {
         stem: "heap-merge",
         diagram: Diagram::Tracks(d),

@@ -6,5 +6,5 @@ group! {
     name: "multiway_dense",
     workload: Dense => dense,
     params: [2, 4, 8, 16, 32, 64],
-    algorithms: [Heap, HeapSkip, Scan, Leapfrog, CascadeUnplanned],
+    algorithms: [Heap, Scan, Leapfrog, CascadeUnplanned],
 }

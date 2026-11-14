@@ -128,28 +128,20 @@ mod tests {
     }
 
     /// Ten keys spread through the middle input: leapfrog seeks the other two
-    /// from one to the next, while the heap merges every key of both up to
-    /// the last of them. The input with the fewest rows bounds leapfrog's
-    /// work, not the inputs with the most.
+    /// from one to the next. The input with the fewest rows bounds its work,
+    /// not the inputs with the most.
     #[test]
-    fn skips_what_the_heap_reads() {
+    fn seeks_from_one_match_to_the_next() {
         let all: Vec<(Counted, ())> = (0..65_536).map(|i| (Counted(i), ())).collect();
         let ten: Vec<(Counted, ())> = (0..10).map(|i| (Counted(i * 6_553 + 17), ())).collect();
         let inputs: [&[(Counted, ())]; 3] = [&all, &ten, &all];
-        let (leapt, from_leapfrog) = comparisons(|| {
+        let (leapt, emitted) = comparisons(|| {
             let mut emitted = 0;
             leapfrog_join(&inputs, |_| emitted += 1);
             emitted
         });
-        let (merged, from_heap) = comparisons(|| {
-            let mut emitted = 0;
-            multiway_merge_join(&inputs, |_| emitted += 1);
-            emitted
-        });
-        assert_eq!(from_leapfrog, 10);
-        assert_eq!(from_heap, 10);
+        assert_eq!(emitted, 10);
         assert!(leapt < 1_000, "leapfrog made {leapt} comparisons");
-        assert!(merged > 250_000, "the heap made only {merged} comparisons");
     }
 
     /// Unsorted, input `a` falls back to key 0 after the first match, but

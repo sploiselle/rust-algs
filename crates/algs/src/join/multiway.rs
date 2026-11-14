@@ -1,94 +1,42 @@
 //! Joining any number of sorted inputs on one key: all at once with a binary
-//! heap, the same while skipping what can't match, or two at a time.
+//! heap, or two at a time.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
-use std::collections::binary_heap::PeekMut;
 
 use super::merge::merge_join;
 
+/// Rows [`multiway_merge_join`] steps over one at a time before it gallops:
+/// the row it wants is usually near.
+const STEPS: usize = 8;
+
 /// Joins any number of inputs sorted by key: for each key every input holds,
 /// in key order, calls `emit` with a slice whose `i`-th row is input `i`'s row
-/// with that key. With two inputs it is [`merge_join`]; with none it emits
-/// nothing.
+/// with that key. With two inputs it emits what [`merge_join`] emits; with
+/// none it emits nothing.
 ///
-/// It is a k-way merge: a min-heap of each input's next key says which input
-/// is furthest behind in O(log k), and its working memory is O(k). Unsorted
-/// inputs lose matches. An input that repeats a key can also put its second
-/// row at that key in another input's slot, emitting a tuple that isn't a
-/// match. Debug builds panic on either, in the rows the merge reads.
+/// It is a k-way merge that skips what can't match. A min-heap of each
+/// input's next key says which input is furthest behind in O(log k), and its
+/// working memory is O(k). Beside the heap it holds the largest of those
+/// keys. No smaller key can be in every input, which settles both of the
+/// heap's cases:
+///
+/// - While the heap's top is below the largest, the top's input can't match
+///   until it reaches it. So the input moves straight there, and the heap
+///   sifts once however many rows that passes.
+/// - When the top is the largest, every input is at that key. It joins, every
+///   input moves on a row, and the `k` new keys are made a heap again in
+///   O(k), where sifting each in would take O(k log k).
 ///
 /// The heap holds a clone of each input's next key, not a reference to it. A
 /// sift compares its way down the heap, and each comparison's outcome picks
 /// the next entry to read. Through a reference, every one of those steps
 /// reads the entry and then the key it points to; with the key in the entry,
 /// it reads the entry alone. So it suits keys that are cheap to clone.
+///
+/// Unsorted inputs lose matches, and so does an input that repeats a key.
+/// Debug builds panic on either, in the rows it moves over one at a time.
 pub fn multiway_merge_join<K: Ord + Clone, V>(
-    inputs: &[&[(K, V)]],
-    mut emit: impl FnMut(&[&(K, V)]),
-) {
-    let k = inputs.len();
-    let mut rest = inputs.to_vec();
-    let mut picked = Vec::with_capacity(k);
-    // Each input's next key and the input it came from, smallest key on top.
-    let mut heads = BinaryHeap::with_capacity(k);
-    for (i, rows) in rest.iter().enumerate() {
-        if let Some((key, _)) = rows.first() {
-            heads.push(Reverse((key.clone(), i)));
-        }
-    }
-    // Once any input runs out, no later key is in all of them.
-    while k > 0 && heads.len() == k {
-        let key = heads.peek().unwrap().0.0.clone();
-        // Take the row at `key` from each input whose next key it is. Ties on
-        // the key come off the heap by input, so `picked` is in input order.
-        picked.clear();
-        while let Some(mut top) = heads.peek_mut()
-            && top.0.0 == key
-        {
-            let i = top.0.1;
-            let rows = rest[i];
-            picked.push(&rows[0]);
-            rest[i] = &rows[1..];
-            match rest[i].first() {
-                Some((next, _)) => {
-                    debug_assert!(*next > key, "input {i}'s keys don't strictly increase");
-                    // Replace the top in place: one sift down, when `top` drops.
-                    *top = Reverse((next.clone(), i));
-                }
-                None => drop(PeekMut::pop(top)),
-            }
-        }
-        // Only a key every input has joins.
-        if picked.len() == k {
-            emit(&picked);
-        }
-    }
-}
-
-/// Rows [`multiway_skip_join`] steps over one at a time before it gallops:
-/// the row it wants is usually near.
-const STEPS: usize = 8;
-
-/// [`multiway_merge_join`], skipping what can't match: it emits the same
-/// tuples in the same order, and needs its inputs sorted with no key twice,
-/// as that join does.
-///
-/// Beside the heap of each input's next key, it holds the largest of those
-/// keys. No smaller key can be in every input, and that changes both of the
-/// heap's cases:
-///
-/// - While the heap's top is below the largest, the top's input can't match
-///   until it reaches it. So the input moves straight there, and the heap
-///   sifts once however many rows that passes, where the merge sifts once a
-///   row.
-/// - When the top is the largest, every input is at that key. It joins, every
-///   input moves on a row, and the `k` new keys are made a heap again in
-///   O(k), where the merge sifts `k` times, O(k log k).
-///
-/// It doesn't visit every key, so unlike the merge it can't be made to emit
-/// the keys only some inputs hold.
-pub fn multiway_skip_join<K: Ord + Clone, V>(
     inputs: &[&[(K, V)]],
     mut emit: impl FnMut(&[&(K, V)]),
 ) {
@@ -111,7 +59,7 @@ pub fn multiway_skip_join<K: Ord + Clone, V>(
         if *smallest < largest {
             // Input `i` can't match before `largest`: move it there.
             let i = *i;
-            rest[i] = seek(rest[i], &largest);
+            rest[i] = seek(rest[i], &largest, i);
             // Once any input runs out, no later key is in all of them.
             let Some((next, _)) = rest[i].first() else {
                 return;
@@ -146,11 +94,17 @@ pub fn multiway_skip_join<K: Ord + Clone, V>(
 /// `rows` from the first row whose key is at least `target`: a row at a time
 /// for [`STEPS`] rows, then galloping 1, 2, 4, … rows ahead and
 /// binary-searching the last stride, as [`leapfrog_join`](super::leapfrog_join)
-/// seeks.
-fn seek<'a, K: Ord, V>(mut rows: &'a [(K, V)], target: &K) -> &'a [(K, V)] {
+/// seeks. `input` is which input they are, for a debug build's panic.
+fn seek<'a, K: Ord, V>(mut rows: &'a [(K, V)], target: &K, input: usize) -> &'a [(K, V)] {
     for _ in 0..STEPS {
-        match rows.first() {
-            Some((key, _)) if key < target => rows = &rows[1..],
+        match rows {
+            [(key, _), after @ ..] if key < target => {
+                debug_assert!(
+                    after.first().is_none_or(|next| next.0 > *key),
+                    "input {input}'s keys don't strictly increase"
+                );
+                rows = after;
+            }
             _ => return rows,
         }
     }
@@ -250,13 +204,6 @@ mod tests {
         }
 
         #[test]
-        fn skipping_agrees_with_every_matching_tuple(inputs in many()) {
-            let inputs: Vec<&[Row]> = inputs.iter().map(Vec::as_slice).collect();
-            let joined = tuples(|emit| multiway_skip_join(&inputs, emit));
-            prop_assert_eq!(joined, every_matching_tuple(&inputs));
-        }
-
-        #[test]
         fn the_cascade_agrees_with_every_matching_tuple(inputs in many()) {
             let inputs: Vec<&[Row]> = inputs.iter().map(Vec::as_slice).collect();
             let joined = tuples(|emit| cascade_merge_join(&inputs, emit));
@@ -269,12 +216,9 @@ mod tests {
         let rows = [(1, 'a'), (2, 'b'), (4, 'c')];
         let mut merged = Vec::new();
         let mut cascaded = Vec::new();
-        let mut skipped = Vec::new();
         multiway_merge_join(&[&rows], |tuple| merged.push(*tuple[0]));
-        multiway_skip_join(&[&rows], |tuple| skipped.push(*tuple[0]));
         cascade_merge_join(&[&rows], |tuple| cascaded.push(*tuple[0]));
         assert_eq!(merged, rows);
-        assert_eq!(skipped, rows);
         assert_eq!(cascaded, rows);
     }
 
@@ -282,7 +226,6 @@ mod tests {
     fn with_no_inputs_it_emits_nothing() {
         let none: [&[Row]; 0] = [];
         multiway_merge_join(&none, |_| panic!("emitted a tuple of no rows"));
-        multiway_skip_join(&none, |_| panic!("emitted a tuple of no rows"));
         cascade_merge_join(&none, |_| panic!("emitted a tuple of no rows"));
     }
 
@@ -291,7 +234,6 @@ mod tests {
         let rows: [Row; 3] = [(1, 0), (2, 1), (3, 2)];
         let inputs: [&[Row]; 3] = [&rows, &[], &rows];
         multiway_merge_join(&inputs, |_| panic!("an input had no rows"));
-        multiway_skip_join(&inputs, |_| panic!("an input had no rows"));
         cascade_merge_join(&inputs, |_| panic!("an input had no rows"));
     }
 
@@ -310,58 +252,41 @@ mod tests {
         assert!(made < 200, "{made} comparisons");
     }
 
-    /// Ten keys spread through the middle input: the skipping join moves the
-    /// other two from one to the next, where the merge reads every key of
-    /// both up to the last of them.
+    /// Ten keys spread through the middle input: the other two move from one
+    /// to the next, and the rows between are galloped over, not read.
     #[test]
-    fn skipping_reads_what_can_match_and_little_else() {
+    fn skips_what_cant_match() {
         let all: Vec<(Counted, ())> = (0..65_536).map(|i| (Counted(i), ())).collect();
         let ten: Vec<(Counted, ())> = (0..10).map(|i| (Counted(i * 6_553 + 17), ())).collect();
         let inputs: [&[(Counted, ())]; 3] = [&all, &ten, &all];
-        let (skipped, from_skipping) = comparisons(|| {
-            let mut emitted = 0;
-            multiway_skip_join(&inputs, |_| emitted += 1);
-            emitted
-        });
-        let (merged, from_merging) = comparisons(|| {
+        let (made, emitted) = comparisons(|| {
             let mut emitted = 0;
             multiway_merge_join(&inputs, |_| emitted += 1);
             emitted
         });
-        assert_eq!(from_skipping, 10);
-        assert_eq!(from_merging, 10);
-        assert!(skipped < 2_000, "skipping made {skipped} comparisons");
-        assert!(merged > 250_000, "the merge made only {merged} comparisons");
+        assert_eq!(emitted, 10);
+        assert!(made < 2_000, "{made} comparisons");
     }
 
     /// When every input has every key there is nothing to skip, and a round
-    /// costs a comparison or two an input, not a sift each.
+    /// costs a few comparisons an input: making a heap of the next keys, not
+    /// sifting each one in.
     #[test]
     fn a_round_every_input_is_in_costs_a_few_comparisons_an_input() {
         let rows: Vec<(Counted, ())> = (0..1_024).map(|i| (Counted(i), ())).collect();
         let inputs = vec![rows.as_slice(); 64];
-        let (skipped, emitted) = comparisons(|| {
+        let (made, emitted) = comparisons(|| {
             let mut emitted = 0;
-            multiway_skip_join(&inputs, |_| emitted += 1);
+            multiway_merge_join(&inputs, |_| emitted += 1);
             emitted
         });
-        let (merged, _) = comparisons(|| multiway_merge_join(&inputs, |_| {}));
         assert_eq!(emitted, 1_024);
-        let per_row = |made: u64| made as f64 / (64.0 * 1_024.0);
-        assert!(
-            per_row(skipped) < 4.0,
-            "{} comparisons a row",
-            per_row(skipped)
-        );
-        assert!(
-            per_row(merged) > 8.0,
-            "the merge made only {} a row",
-            per_row(merged)
-        );
+        let a_row = made as f64 / (64.0 * 1_024.0);
+        assert!(a_row < 5.0, "{a_row} comparisons a row");
     }
 
-    /// Unchecked, input 0's second row would take input 1's slot, and the
-    /// join would emit a tuple for a key input 1 doesn't hold.
+    /// Unchecked, the join would step past input 0's second row at key 1 as
+    /// if it were a key that can't match.
     #[test]
     #[cfg(debug_assertions)]
     #[should_panic(expected = "input 0's keys don't strictly increase")]

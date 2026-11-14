@@ -6,8 +6,7 @@ use std::hint::black_box;
 use std::thread;
 
 use algs::join::{
-    hash_join, leapfrog_join, merge_join, multiway_merge_join, multiway_skip_join,
-    nested_loop_join, sort_merge_join,
+    hash_join, leapfrog_join, merge_join, multiway_merge_join, nested_loop_join, sort_merge_join,
 };
 use bench_joins::Row;
 use bench_joins::baseline::multiway_merge_join_by_scan;
@@ -170,13 +169,6 @@ fn multiway_memory_follows_k_not_rows() {
                 (heap.peak_bytes, heap.allocations),
                 (40 * k, 3),
                 "heap, k = {k}, n = {n}"
-            );
-            let skipping =
-                multiway_usage(k, &rows, |inputs, emit| multiway_skip_join(inputs, emit));
-            assert_eq!(
-                (skipping.peak_bytes, skipping.allocations),
-                (40 * k, 3),
-                "skipping heap, k = {k}, n = {n}"
             );
             assert_eq!(
                 (leapfrog.peak_bytes, leapfrog.allocations),

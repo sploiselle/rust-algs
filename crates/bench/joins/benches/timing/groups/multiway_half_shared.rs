@@ -5,5 +5,5 @@ group! {
     name: "multiway_half_shared",
     workload: HalfShared => half_shared,
     params: [2, 4, 8, 16, 32, 64],
-    algorithms: [Heap, HeapSkip, CascadeUnplanned],
+    algorithms: [Heap, CascadeUnplanned],
 }

@@ -19,8 +19,8 @@
 //! The merge extends to any number of sorted inputs joined on one key.
 //! [`multiway_merge_join`] keeps each input's next key in a binary heap, whose
 //! top is the input furthest behind, and joins them all in one pass, with no
-//! intermediate results. [`multiway_skip_join`] is that join made to pass over
-//! keys that can't be in every input. [`cascade_merge_join`] joins them two at a time
+//! intermediate results, moving each input past the keys the others have
+//! already left behind. [`cascade_merge_join`] joins them two at a time
 //! instead, the way a plan of binary joins does when it materializes each
 //! result. [`leapfrog_join`] needs no heap: the input furthest behind seeks to
 //! the key of the input furthest ahead, so it jumps past keys some input lacks
@@ -48,7 +48,6 @@
 //! | [`merge_join`] | at most `n + m` comparisons | none | both inputs sorted |
 //! | [`sort_merge_join`] | `O(n log n + m log m)` | the inputs, owned | keys that order |
 //! | [`multiway_merge_join`] | `O(N log k)` | `O(k)` | every input sorted |
-//! | [`multiway_skip_join`] | `O(N log k)` | `O(k)` | every input sorted |
 //! | [`cascade_merge_join`] | each binary join's, on each result | two consecutive results, the last the whole output | every input sorted, rows that clone |
 //! | [`leapfrog_join`] | at most `k·u` seeks, each `O(log d)` to skip `d` rows | `O(k)` | every input sorted |
 //!
@@ -73,7 +72,7 @@ mod nested_loop;
 pub use hash::hash_join;
 pub use leapfrog::leapfrog_join;
 pub use merge::{merge_join, sort_merge_join};
-pub use multiway::{cascade_merge_join, multiway_merge_join, multiway_skip_join};
+pub use multiway::{cascade_merge_join, multiway_merge_join};
 pub use nested_loop::nested_loop_join;
 
 /// Inputs and oracles shared by the joins' tests.
