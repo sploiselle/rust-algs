@@ -1,5 +1,4 @@
-//! Leapfrog join: intersecting any number of sorted inputs by seeking, with no
-//! heap.
+//! Leapfrog join: intersecting any number of sorted inputs by seeking.
 
 /// Joins any number of sorted inputs as
 /// [`multiway_merge_join`](super::multiway_merge_join) does, emitting the same
@@ -8,15 +7,22 @@
 ///
 /// The input furthest behind seeks to the key of the input furthest ahead,
 /// which makes it the furthest ahead. So the inputs stay in a cycle ordered by
-/// their next keys, and finding the one furthest behind is a step around it,
-/// not a heap (Veldhuizen, *Leapfrog Triejoin*, 2014). Each input is furthest
-/// behind once every `k` steps, and moves past a row each time, so the input
-/// with the fewest rows bounds the work.
+/// their next keys, and finding the one furthest behind is a step around it
+/// (Veldhuizen, *Leapfrog Triejoin*, 2014). Each input is furthest behind
+/// once every `k` steps, and moves past a row each time, so the input with
+/// the fewest rows bounds the work.
 ///
 /// Unsorted inputs give wrong answers: it misses matches, and since it
 /// compares only the inputs furthest behind and furthest ahead, it can join
-/// rows whose keys differ. Inputs that repeat a key lose matches.
+/// rows whose keys differ. Inputs that repeat a key give wrong answers too.
+/// Debug builds panic on both.
 pub fn leapfrog_join<K: Ord, V>(inputs: &[&[(K, V)]], mut emit: impl FnMut(&[&(K, V)])) {
+    debug_assert!(
+        inputs
+            .iter()
+            .all(|rows| rows.is_sorted_by(|a, b| a.0 < b.0)),
+        "an input's keys don't strictly increase"
+    );
     let k = inputs.len();
     if k == 0 || inputs.iter().any(|rows| rows.is_empty()) {
         return;
@@ -74,9 +80,9 @@ fn seek<'a, K: Ord, V>(rows: &'a [(K, V)], target: &K) -> &'a [(K, V)] {
 mod tests {
     use super::*;
     use crate::join::multiway_merge_join;
-    use crate::join::testing::{Row, every_matching_tuple, many, tuples};
+    use crate::join::testing::{Row, every_matching_tuple, many, order_checks, tuples};
     use crate::test_util::{Counted, comparisons};
-    use proptest::collection::btree_set;
+    use proptest::collection::{btree_set, vec};
     use proptest::prelude::*;
 
     proptest! {
@@ -95,6 +101,32 @@ mod tests {
             let leapt = tuples(|emit| leapfrog_join(&inputs, emit));
             let merged = tuples(|emit| multiway_merge_join(&inputs, emit));
             prop_assert_eq!(leapt, merged);
+        }
+
+        /// Inputs of up to 2,000 rows and of very different lengths, so a seek
+        /// gallops many strides and a walk passes many rows. Both joins emit
+        /// one tuple for each key every input holds, in key order.
+        #[test]
+        fn long_inputs_join_on_the_keys_they_all_hold(
+            sets in vec(btree_set(0u16..4_000, 0..2_000), 1..=4)
+        ) {
+            let inputs: Vec<Vec<(u16, usize)>> = sets
+                .iter()
+                .enumerate()
+                .map(|(i, keys)| keys.iter().map(|&key| (key, i)).collect())
+                .collect();
+            let inputs: Vec<&[(u16, usize)]> = inputs.iter().map(Vec::as_slice).collect();
+            let shared: Vec<Vec<(u16, usize)>> = sets[0]
+                .iter()
+                .filter(|key| sets.iter().all(|keys| keys.contains(key)))
+                .map(|&key| (0..sets.len()).map(|i| (key, i)).collect())
+                .collect();
+            let mut leapt = Vec::new();
+            leapfrog_join(&inputs, |tuple| leapt.push(tuple.iter().map(|&&row| row).collect::<Vec<_>>()));
+            prop_assert_eq!(&leapt, &shared);
+            let mut walked = Vec::new();
+            multiway_merge_join(&inputs, |tuple| walked.push(tuple.iter().map(|&&row| row).collect::<Vec<_>>()));
+            prop_assert_eq!(&walked, &shared);
         }
 
         /// Including on no rows, and for targets below and past every row.
@@ -141,21 +173,41 @@ mod tests {
             emitted
         });
         assert_eq!(emitted, 10);
+        let leapt = leapt - order_checks(&inputs);
         assert!(leapt < 1_000, "leapfrog made {leapt} comparisons");
     }
 
-    /// Unsorted, input `a` falls back to key 0 after the first match, but
-    /// leapfrog compares only `c`, furthest behind, with `b`, furthest ahead,
-    /// both at key 1, and joins `a`'s row anyway.
+    /// Unsorted and unchecked, input `a` falls back to key 0 after the match
+    /// at 4, but leapfrog compares only `c`, furthest behind, with `b`,
+    /// furthest ahead, both at key 4, and joins `a`'s row anyway.
     #[test]
+    #[cfg(not(debug_assertions))]
     fn unsorted_inputs_can_join_rows_whose_keys_differ() {
-        let a = [(1, 'a'), (0, 'b')];
-        let b = [(1, 'p'), (5, 'q')];
-        let c = [(1, 'x'), (5, 'y')];
+        let a = [(1, 'a'), (4, 'b'), (0, 'c')];
+        let b = [(2, 'p'), (4, 'q'), (9, 'r')];
+        let c = [(3, 'x'), (4, 'y'), (9, 'z')];
         let mut keys = Vec::new();
         leapfrog_join(&[&a, &b, &c], |tuple| {
             keys.push(tuple.iter().map(|row| row.0).collect::<Vec<_>>());
         });
-        assert_eq!(keys, [[1, 1, 1], [0, 1, 1]]);
+        assert_eq!(keys, [[4, 4, 4], [0, 4, 4]]);
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "an input's keys don't strictly increase")]
+    fn refuses_an_unsorted_input_in_debug_builds() {
+        let inputs: [&[Row]; 2] = [&[(1, 0), (4, 1), (0, 2)], &[(2, 16), (4, 17)]];
+        leapfrog_join(&inputs, |_| {});
+    }
+
+    /// Unchecked, it would join input 0's second row at key 1 with input
+    /// 1's first, and never its first with input 1's second.
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "an input's keys don't strictly increase")]
+    fn refuses_a_repeated_key_in_debug_builds() {
+        let inputs: [&[Row]; 2] = [&[(1, 0), (1, 1)], &[(1, 16), (1, 17)]];
+        leapfrog_join(&inputs, |_| {});
     }
 }

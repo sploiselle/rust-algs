@@ -226,7 +226,12 @@ pub(super) fn carousel_join() -> Figure {
         ..TracksFrame::default()
     });
 
-    let mut i = 0;
+    // A debug build first checks each input's order, each row against the
+    // next.
+    let mut i = log
+        .iter()
+        .take_while(|e| matches!(e, Logged::Lt { a, b, .. } if a.input == b.input))
+        .count();
     'visits: for t in (0..k).cycle() {
         // The input's rows are compared with the largest, one after another,
         // up to the first that isn't below it.
@@ -244,12 +249,6 @@ pub(super) fn carousel_join() -> Figure {
                 break;
             }
             cursors[t] += 1;
-        }
-        // A debug build then checks the rows it moved over, each against the
-        // next.
-        let next_row = |a: &At, b: &At| a.input == t && b.input == t && b.row == a.row + 1;
-        while matches!(log.get(i), Some(Logged::Lt { a, b, .. }) if next_row(a, b)) {
-            i += 1;
         }
         let ran_out = cursors[t] == inputs[t].len();
         let mut narration = if cursors[t] == from {

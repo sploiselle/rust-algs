@@ -14,18 +14,25 @@ use super::merge::merge_join;
 /// past it holds the largest now, and the count starts again. When the count
 /// reaches every input, the key joins and they all move on a row.
 ///
-/// Every visit moves an input at least a row or adds to the count, and a
-/// count runs to `k` once for each key joined, so it compares O(n) keys for
-/// `n` rows, with no factor of `k`. Its working memory is O(k).
+/// Every visit moves an input, counts it, or makes its row the largest. A
+/// counted input moves by its next visit, and a row is made the largest
+/// once, so it compares O(n) keys for `n` rows, with no factor of `k`. Its
+/// working memory is O(k).
 ///
-/// Unsorted inputs lose matches, and so does an input that repeats a key.
-/// Debug builds panic on either, in the rows an input moves over at once.
+/// Unsorted inputs lose matches, and so does an input that repeats a key;
+/// debug builds panic on either.
 pub fn multiway_merge_join<K: Ord, V>(inputs: &[&[(K, V)]], mut emit: impl FnMut(&[&(K, V)])) {
+    debug_assert!(
+        inputs
+            .iter()
+            .all(|rows| rows.is_sorted_by(|a, b| a.0 < b.0)),
+        "an input's keys don't strictly increase"
+    );
     let k = inputs.len();
     let mut rest = inputs.to_vec();
     let mut picked = Vec::with_capacity(k);
-    // The largest next key seen, and how many inputs in a row are at it. It
-    // can start anywhere: at the first input's first key.
+    // The largest next key seen, and how many inputs in a row are at it. Any
+    // input's first key will do to start: the first input's.
     let Some(first) = inputs.first().and_then(|rows| rows.first()) else {
         return;
     };
@@ -61,10 +68,6 @@ pub fn multiway_merge_join<K: Ord, V>(inputs: &[&[(K, V)]], mut emit: impl FnMut
 /// `rows` from the first row whose key is at least `target`, a row at a time.
 fn walk<'a, K: Ord, V>(rows: &'a [(K, V)], target: &K) -> &'a [(K, V)] {
     let below = rows.iter().take_while(|row| row.0 < *target).count();
-    debug_assert!(
-        rows.iter().take(below + 1).is_sorted_by(|a, b| a.0 < b.0),
-        "an input's keys don't strictly increase"
-    );
     &rows[below..]
 }
 
@@ -112,7 +115,9 @@ pub fn cascade_merge_join<K: Ord + Clone, V: Clone>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::join::testing::{Row, every_matching_tuple, many, sorted, tuples, two};
+    use crate::join::testing::{
+        Row, every_matching_tuple, many, order_checks, sorted, tuples, two,
+    };
     use crate::test_util::{Counted, comparisons};
     use proptest::prelude::*;
 
@@ -192,18 +197,19 @@ mod tests {
     fn stops_once_any_input_runs_out() {
         let short: Vec<(Counted, ())> = (0..10).map(|i| (Counted(i), ())).collect();
         let long: Vec<(Counted, ())> = (0..65_536).map(|i| (Counted(i), ())).collect();
+        let inputs: [&[(Counted, ())]; 3] = [&short, &long, &long];
         let (made, emitted) = comparisons(|| {
             let mut emitted = 0;
-            multiway_merge_join(&[&short, &long, &long], |_| emitted += 1);
+            multiway_merge_join(&inputs, |_| emitted += 1);
             emitted
         });
         assert_eq!(emitted, 10);
+        let made = made - order_checks(&inputs);
         assert!(made < 200, "{made} comparisons");
     }
 
     /// Ten keys spread through the middle input: the other two are read up
-    /// to the last of them, each row once, and no further. A debug build
-    /// compares each row once more, to check the input's order.
+    /// to the last of them, each row once, and no further.
     #[test]
     fn reads_each_row_it_passes_once() {
         let all: Vec<(Counted, ())> = (0..65_536).map(|i| (Counted(i), ())).collect();
@@ -216,12 +222,9 @@ mod tests {
         });
         assert_eq!(emitted, 10);
         // Both long inputs up to the tenth key, 58,994, and little else.
+        let made = made - order_checks(&inputs);
         let passed = 2 * 58_995;
-        let checked = if cfg!(debug_assertions) { passed } else { 0 };
-        assert!(
-            (passed..passed + checked + 100).contains(&made),
-            "{made} comparisons"
-        );
+        assert!((passed..passed + 100).contains(&made), "{made} comparisons");
     }
 
     /// When every input has every key, each row costs two comparisons: one
@@ -236,26 +239,26 @@ mod tests {
             emitted
         });
         assert_eq!(emitted, 1_024);
-        assert_eq!(made, 2 * 64 * 1_024);
+        assert_eq!(made - order_checks(&inputs), 2 * 64 * 1_024);
     }
 
-    /// Unchecked, the join would step past input 0's second row at key 1 as
-    /// if it were a key that can't match.
+    /// Unchecked, the join would emit key 1 once and step every input past
+    /// it, losing input 0's second row with that key.
     #[test]
     #[cfg(debug_assertions)]
     #[should_panic(expected = "an input's keys don't strictly increase")]
     fn refuses_a_repeated_key_in_debug_builds() {
-        let inputs: [&[Row]; 2] = [&[(1, 0), (1, 1)], &[(2, 16)]];
+        let inputs: [&[Row]; 2] = [&[(1, 0), (1, 1), (2, 2)], &[(1, 16), (2, 17)]];
         multiway_merge_join(&inputs, |_| {});
     }
 
-    /// The second input's 3 and 2 are out of order, and it moves over both
-    /// on its way up to 5.
+    /// The first input's 3 is out of order, though the join never compares
+    /// it with a neighbour: it stops on 5, steps past it, and walks from 3.
     #[test]
     #[cfg(debug_assertions)]
     #[should_panic(expected = "an input's keys don't strictly increase")]
     fn refuses_an_unsorted_input_in_debug_builds() {
-        let inputs: [&[Row]; 2] = [&[(1, 0), (5, 1)], &[(3, 2), (2, 3), (5, 4)]];
+        let inputs: [&[Row]; 2] = [&[(5, 0), (3, 1), (7, 2)], &[(5, 16), (7, 17)]];
         multiway_merge_join(&inputs, |_| {});
     }
 }

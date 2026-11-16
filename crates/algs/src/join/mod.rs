@@ -44,7 +44,7 @@
 //! |---|---|---|---|
 //! | [`nested_loop_join`] | `n·m` key comparisons | none | keys that compare equal |
 //! | [`hash_join`] | `n` inserts, `m` lookups | a table of the build side's `n` rows | keys that hash |
-//! | [`merge_join`] | at most `n + m` comparisons | none | both inputs sorted |
+//! | [`merge_join`] | at most `3(n + m)` key comparisons | none | both inputs sorted |
 //! | [`sort_merge_join`] | `O(n log n + m log m)` | the inputs, owned | keys that order |
 //! | [`multiway_merge_join`] | `O(N)` | `O(k)` | every input sorted |
 //! | [`cascade_merge_join`] | each binary join's, on each result | two consecutive results, the last the whole output | every input sorted, rows that clone |
@@ -100,6 +100,19 @@ pub(crate) mod testing {
     /// Up to four inputs, each sorted by key.
     pub fn many() -> impl Strategy<Value = Vec<Vec<Row>>> {
         (1u8..=16, 0usize..=4).prop_flat_map(|(keys, k)| vec(relation(keys), k))
+    }
+
+    /// The comparisons a debug build makes to check that every input is
+    /// sorted, one per adjacent pair of rows. A release build makes none.
+    pub fn order_checks<T>(inputs: &[&[T]]) -> u64 {
+        if cfg!(debug_assertions) {
+            inputs
+                .iter()
+                .map(|rows| rows.len().saturating_sub(1) as u64)
+                .sum()
+        } else {
+            0
+        }
     }
 
     /// `rows` sorted by key.

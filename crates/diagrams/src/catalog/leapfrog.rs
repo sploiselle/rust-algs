@@ -124,12 +124,13 @@ fn leapfrog_run() -> Run {
 /// the figures draw: each turn moves the input furthest behind toward the key
 /// of the input furthest ahead; a seek gallops 1, 2, 4, … rows, then searches
 /// only the last stride, and lands on the first row at or past the target;
-/// and the join emits what the heap merge emits.
+/// and the join emits what the carousel emits.
 fn rebuild(names: Vec<&'static str>, inputs: Vec<Vec<u64>>) -> Run {
     let k = inputs.len();
     let log = record(&inputs);
     let key = |at: At| inputs[at.input][at.row];
-    // Everything before the first `==` is the sort into `order`.
+    // Everything before the first `==` is a debug build's check of each
+    // input's order, then the sort into `order`.
     let first_turn = log
         .iter()
         .position(|e| matches!(e, Logged::Eq { .. }))
@@ -217,7 +218,7 @@ fn rebuild(names: Vec<&'static str>, inputs: Vec<Vec<u64>>) -> Run {
     let slices: Vec<&[(u64, ())]> = rows.iter().map(Vec::as_slice).collect();
     let mut merged = Vec::new();
     multiway_merge_join(&slices, |tuple| merged.push(tuple[0].0));
-    assert_eq!(joined, merged, "leapfrog emits what the heap merge emits");
+    assert_eq!(joined, merged, "leapfrog emits what the carousel emits");
 
     Run {
         names,

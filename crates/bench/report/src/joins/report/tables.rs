@@ -138,10 +138,6 @@ pub const TABLES: &[Table] = {
                     (column("one_to_one", Merge, "merge (sorted input)"), 1 << 20),
                     (column("one_to_one", SortMerge, "sort-merge"), 1 << 20),
                     (
-                        column("one_to_one", Leapfrog, "leapfrog (sorted input)"),
-                        1 << 20,
-                    ),
-                    (
                         column("one_to_one", NestedLoop, "nested loop, at 64K rows a side"),
                         1 << 16,
                     ),
