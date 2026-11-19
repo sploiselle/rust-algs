@@ -89,11 +89,12 @@ impl Run {
 }
 
 /// The selective workload's shape, at a size a figure can show: A and B hold
-/// most keys and share most of them, and C holds two that both have.
+/// most keys and share most of them, and C holds three: two that both have,
+/// and 11, which B has and A lacks.
 pub(super) fn accounts() -> (Vec<&'static str>, Vec<Vec<u64>>) {
     let a: Vec<u64> = (0..20).filter(|k| k % 4 != 3).collect();
     let b: Vec<u64> = (0..20).filter(|k| k % 4 != 1).collect();
-    (vec!["A", "B", "C"], vec![a, b, vec![6, 14]])
+    (vec!["A", "B", "C"], vec![a, b, vec![6, 11, 14]])
 }
 
 /// The join on [`accounts`], rebuilt.
@@ -112,10 +113,13 @@ fn leapfrog_run() -> Run {
         [
             vec![1, 2, 4, 8],
             vec![1, 2, 4],
+            vec![1, 2, 4],
             vec![1, 2, 4, 8],
-            vec![1, 2, 4, 8]
+            vec![1],
+            vec![1, 2],
+            vec![1]
         ],
-        "four seeks, each galloping past a stride of at least 4 rows"
+        "four seeks that gallop 4 rows or more, then three a row or two long"
     );
     run
 }
@@ -421,7 +425,10 @@ fn gallop_said(run: &Run, t: &Turn, s: &Seek) -> Rich {
     let offsets: Vec<usize> = s.gallop.iter().map(|g| g.0).collect();
     let r = rich![
         run.name(t.behind),
-        format!(" gallops {} rows on", and_list(&offsets))
+        match offsets[..] {
+            [1] => " gallops 1 row on".to_string(),
+            _ => format!(" gallops {} rows on", and_list(&offsets)),
+        }
     ];
     match s.gallop.last() {
         Some(&(offset, false)) => r
@@ -435,15 +442,20 @@ fn gallop_said(run: &Run, t: &Turn, s: &Seek) -> Rich {
 }
 
 fn search_said(run: &Run, t: &Turn, s: &Seek) -> Rich {
-    rich![
-        "It binary-searches the last stride, ",
-        format!("{} to {} rows on", s.start, s.end - 1),
-        ", and lands on ",
-        val(run.key(t.behind, t.from() + s.landed)),
-        ", past ",
-        rows(s.landed),
-        "."
-    ]
+    let stride = if s.end - s.start == 1 {
+        rich![val(run.key(t.behind, t.from() + s.start)), " alone"]
+    } else {
+        rich![format!("{} to {} rows on", s.start, s.end - 1)]
+    };
+    rich!["It binary-searches the last stride, "]
+        .then(stride)
+        .then(rich![
+            ", and lands on ",
+            val(run.key(t.behind, t.from() + s.landed)),
+            ", past ",
+            rows(s.landed),
+            "."
+        ])
 }
 
 /// Each seek in two steps: its gallop's hops, then its search.
@@ -503,14 +515,17 @@ mod tests {
     fn the_log_rebuilds_every_turn() {
         let run = leapfrog_run();
         let kinds: Vec<bool> = run.turns.iter().map(|t| t.seek.is_some()).collect();
-        assert_eq!(kinds, [true, true, false, true, true, false]);
+        assert_eq!(
+            kinds,
+            [true, true, false, true, true, true, true, true, false]
+        );
         let landed: Vec<usize> = run
             .turns
             .iter()
             .filter_map(|t| t.seek.as_ref())
             .map(|s| s.landed)
             .collect();
-        assert_eq!(landed, [5, 4, 6, 6]);
+        assert_eq!(landed, [5, 4, 4, 5, 1, 2, 1]);
     }
 
     /// Rebuilding holds on runs the figures don't draw: inputs that gallop
