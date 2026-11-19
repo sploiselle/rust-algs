@@ -28,15 +28,16 @@ pub fn leapfrog_join<K: Ord, V>(inputs: &[&[(K, V)]], mut emit: impl FnMut(&[&(K
         return;
     }
     let mut rest = inputs.to_vec();
-    // The inputs by next key, read as a cycle from `p`: `order[p]` is furthest
-    // behind, and the input before it furthest ahead.
-    let mut order: Vec<usize> = (0..k).collect();
-    order.sort_unstable_by_key(|&i| &rest[i][0].0);
-    let mut p = 0;
+    // The order the inputs take turns in: by first key. Sorting once is
+    // enough. A turn moves the input furthest behind up to the furthest ahead
+    // or past it, so it goes from the front of the line to the back and the
+    // others keep their places.
+    let mut turns: Vec<usize> = (0..k).collect();
+    turns.sort_unstable_by_key(|&i| &rest[i][0].0);
+    // The input that moved last is furthest ahead: to start, the last by key.
+    let mut ahead = turns[k - 1];
     let mut picked = Vec::with_capacity(k);
-    loop {
-        let behind = order[p];
-        let ahead = order[(p + k - 1) % k];
+    for &behind in turns.iter().cycle() {
         let target = &rest[ahead][0].0;
         if rest[behind][0].0 == *target {
             // The furthest behind has caught up, so every input is at `target`.
@@ -45,7 +46,7 @@ pub fn leapfrog_join<K: Ord, V>(inputs: &[&[(K, V)]], mut emit: impl FnMut(&[&(K
             emit(&picked);
             // Step only `behind` past `target`, which makes it the furthest
             // ahead, as a seek would. Stepping every input would leave the
-            // cycle out of order; the others seek past `target` on their turns.
+            // turns out of order; the others seek past `target` on theirs.
             rest[behind] = &rest[behind][1..];
         } else {
             rest[behind] = seek(rest[behind], target);
@@ -53,7 +54,7 @@ pub fn leapfrog_join<K: Ord, V>(inputs: &[&[(K, V)]], mut emit: impl FnMut(&[&(K
         if rest[behind].is_empty() {
             return;
         }
-        p = (p + 1) % k;
+        ahead = behind;
     }
 }
 
