@@ -1142,7 +1142,7 @@ fn a_timing_caption_says_whether_its_cases_rotated() {
     for file in ["one_to_one.md", "selective.md", "all.md", "facts.md"] {
         assert!(rotated(file) && !same(file), "{file}");
     }
-    for file in ["carousel_vs_plan.md", "leapfrog.md"] {
+    for file in ["barber_pole_vs_plan.md", "leapfrog.md"] {
         assert!(same(file) && !rotated(file), "{file}");
     }
     let skips = |file: &str| files[file].contains(LEAPFROG_SELECTIVE);

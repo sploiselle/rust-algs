@@ -62,7 +62,7 @@ fn main() {
     flat_in_n(
         &profiles,
         "multiway_selective",
-        &[Algorithm::Carousel, Algorithm::Leapfrog],
+        &[Algorithm::BarberPole, Algorithm::Leapfrog],
     );
 
     for p in &profiles {

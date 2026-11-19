@@ -163,15 +163,19 @@ pub const TABLES: &[Table] = {
             },
         },
         Table {
-            file: "carousel_vs_plan.md",
+            file: "barber_pole_vs_plan.md",
             note: None,
             kind: Kind::Grid {
                 rows: "inputs",
                 metric: Metric::Time,
                 columns: &[
-                    column("multiway_dense", Carousel, "dense carousel"),
+                    column("multiway_dense", BarberPole, "dense barber pole"),
                     column("multiway_dense", CascadeUnplanned, "dense binary plan"),
-                    column("multiway_half_shared", Carousel, "half-shared carousel"),
+                    column(
+                        "multiway_half_shared",
+                        BarberPole,
+                        "half-shared barber pole",
+                    ),
                     column(
                         "multiway_half_shared",
                         CascadeUnplanned,
@@ -187,9 +191,9 @@ pub const TABLES: &[Table] = {
                 rows: "inputs",
                 metric: Metric::Time,
                 columns: &[
-                    column("multiway_dense", Carousel, "dense carousel"),
+                    column("multiway_dense", BarberPole, "dense barber pole"),
                     column("multiway_dense", Leapfrog, "dense leapfrog"),
-                    column("multiway_sparse", Carousel, "sparse carousel"),
+                    column("multiway_sparse", BarberPole, "sparse barber pole"),
                     column("multiway_sparse", Leapfrog, "sparse leapfrog"),
                 ],
             },
@@ -201,7 +205,7 @@ pub const TABLES: &[Table] = {
                 rows: "rows in A and B",
                 metric: Metric::Time,
                 columns: &[
-                    column("multiway_selective", Carousel, "carousel"),
+                    column("multiway_selective", BarberPole, "barber pole"),
                     column("multiway_selective", Leapfrog, "leapfrog"),
                 ],
             },
@@ -214,9 +218,9 @@ pub(super) const BINARY_PLAN_PEAKS: &str = "The binary plans' peaks are bytes re
      the unfilled capacity of each intermediate Vec, which grows by doubling, and during a \
      realloc that moves one, the block it moves from.";
 
-/// The carousel against the two binary plans, in time and in memory.
+/// The barber pole against the two binary plans, in time and in memory.
 pub(super) const SELECTIVE: &[Column] = &[
-    column("multiway_selective", Algorithm::Carousel, "carousel"),
+    column("multiway_selective", Algorithm::BarberPole, "barber pole"),
     column(
         "multiway_selective",
         Algorithm::CascadePlanned,

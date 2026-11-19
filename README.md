@@ -27,7 +27,7 @@ crates/algs/              the library
     nested_loop.rs        compare every pair of keys
     hash.rs               build a table on one input, probe it with the other
     merge.rs              walk two sorted inputs together; sort-merge
-    multiway.rs           join k sorted inputs with a carousel; the binary plan it replaces
+    multiway.rs           join k sorted inputs with a barber pole; the binary plan it replaces
     leapfrog.rs           intersect k sorted inputs by seeking
   src/merkle.rs           Merkle trees over a directory, for finding what changed
   examples/               programs to run against the library

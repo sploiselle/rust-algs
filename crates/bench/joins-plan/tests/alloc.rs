@@ -159,13 +159,13 @@ fn multiway_memory_follows_k_not_rows() {
     for n in [1 << 10, 1 << 14] {
         let rows = rows(n);
         for k in [2, 3, 8] {
-            let carousel =
+            let barber_pole =
                 multiway_usage(k, &rows, |inputs, emit| multiway_merge_join(inputs, emit));
             let leapfrog = multiway_usage(k, &rows, |inputs, emit| leapfrog_join(inputs, emit));
             assert_eq!(
-                (carousel.peak_bytes, carousel.allocations),
+                (barber_pole.peak_bytes, barber_pole.allocations),
                 (24 * k, 2),
-                "carousel, k = {k}, n = {n}"
+                "barber pole, k = {k}, n = {n}"
             );
             assert_eq!(
                 (leapfrog.peak_bytes, leapfrog.allocations),

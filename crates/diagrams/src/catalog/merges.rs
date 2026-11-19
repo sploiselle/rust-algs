@@ -170,13 +170,13 @@ pub(super) fn merge_join_steps() -> Figure {
     }
 }
 
-/// The leapfrog inputs joined by the carousel, a step per input it visits.
+/// The leapfrog inputs joined by the barber pole, a step per input it visits.
 /// The largest next key seen, the count of inputs at it and each input's
 /// place are the figure's own, and the log holds them to the code: every row
 /// an input moves over is one the code compared with the largest, in order;
 /// every visit ends with the code comparing the row it landed on with the
 /// largest; and the code emits what the figure joins.
-pub(super) fn carousel_join() -> Figure {
+pub(super) fn barber_pole_join() -> Figure {
     let (names, inputs) = accounts();
     let k = inputs.len();
     let rows = logged::rows(&inputs);
@@ -188,7 +188,7 @@ pub(super) fn carousel_join() -> Figure {
     let value = |key: u64| Span::value(key.to_string());
 
     let mut d = Tracks::new(
-        "A carousel moves each input in turn up to the largest next key it has seen",
+        "The barber pole moves each input in turn up to the largest next key it has seen",
         names
             .iter()
             .zip(&inputs)
@@ -217,7 +217,7 @@ pub(super) fn carousel_join() -> Figure {
         target: Some((key_at(largest), false)),
         panel: state(largest, at_it),
         narration: rich![
-            "The carousel starts with ",
+            "The barber pole starts with ",
             name(names[0]),
             "'s first key, ",
             value(key_at(largest)),
@@ -361,7 +361,7 @@ pub(super) fn carousel_join() -> Figure {
     assert_eq!(i, log.len(), "the figure draws everything the code did");
     assert_eq!(joined, common(&inputs));
     Figure {
-        stem: "carousel-join",
+        stem: "barber-pole-join",
         diagram: Diagram::Tracks(d),
     }
 }

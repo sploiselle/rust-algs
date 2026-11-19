@@ -8,11 +8,11 @@ use super::merge::merge_join;
 /// with that key. With two inputs it emits what [`merge_join`] emits; with
 /// none it emits nothing.
 ///
-/// It is a carousel. It goes round the inputs holding the largest next key it
-/// has seen, and moves each input up to that key: no smaller key can be in
-/// every input. An input that lands on the largest is counted; one that lands
-/// past it holds the largest now, and the count starts again. When the count
-/// reaches every input, the key joins and they all move on a row.
+/// It turns like a barber pole: round the inputs, and only ever upward. It
+/// holds the largest next key it has seen and moves each input up to it: no
+/// smaller key can be in every input. An input that lands on the largest is
+/// counted; one past it holds the largest now, and the count starts again.
+/// When the count reaches every input, the key joins and all move on a row.
 ///
 /// Every visit moves an input, counts it, or makes its row the largest. A
 /// counted input moves by its next visit, and a row is made the largest

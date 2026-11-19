@@ -48,7 +48,7 @@ pub enum Algorithm {
     /// materialize unsorted input before it can sort it.
     SortMerge,
     /// `multiway_merge_join`.
-    Carousel,
+    BarberPole,
     /// `leapfrog_join`; on two inputs, on both sorted, as `Merge` takes them.
     Leapfrog,
     /// `cascade_merge_join` on the inputs smallest first, as a planner with
@@ -69,7 +69,7 @@ impl Algorithm {
             Algorithm::HashSipHash => timed::HashSipHash::NAME,
             Algorithm::Merge => timed::Merge::NAME,
             Algorithm::SortMerge => timed::SortMerge::NAME,
-            Algorithm::Carousel => timed::Carousel::NAME,
+            Algorithm::BarberPole => timed::BarberPole::NAME,
             Algorithm::Leapfrog => timed::Leapfrog::NAME,
             Algorithm::CascadePlanned => timed::CascadePlanned::NAME,
             Algorithm::CascadeUnplanned => timed::CascadeUnplanned::NAME,
@@ -85,7 +85,7 @@ impl Algorithm {
             Algorithm::HashSipHash => "hash, SipHash",
             Algorithm::Merge => "merge (sorted input)",
             Algorithm::SortMerge => "sort-merge",
-            Algorithm::Carousel => "carousel",
+            Algorithm::BarberPole => "barber pole",
             Algorithm::Leapfrog => "leapfrog",
             Algorithm::CascadePlanned => "binary plan (smallest first)",
             Algorithm::CascadeUnplanned => "binary plan (as given)",
@@ -101,7 +101,7 @@ impl Algorithm {
             Algorithm::HashSipHash => timed::HashSipHash::runs_at(param),
             Algorithm::Merge => timed::Merge::runs_at(param),
             Algorithm::SortMerge => timed::SortMerge::runs_at(param),
-            Algorithm::Carousel => timed::Carousel::runs_at(param),
+            Algorithm::BarberPole => timed::BarberPole::runs_at(param),
             Algorithm::Leapfrog => timed::Leapfrog::runs_at(param),
             Algorithm::CascadePlanned => timed::CascadePlanned::runs_at(param),
             Algorithm::CascadeUnplanned => timed::CascadeUnplanned::runs_at(param),
@@ -131,7 +131,7 @@ impl Algorithm {
             Algorithm::HashSipHash => timed::HashSipHash::run(data, out),
             Algorithm::Merge => timed::Merge::run(data, out),
             Algorithm::SortMerge => timed::SortMerge::run(data, out),
-            Algorithm::Carousel => timed::Carousel::run(data, out),
+            Algorithm::BarberPole => timed::BarberPole::run(data, out),
             Algorithm::Leapfrog => timed::Leapfrog::run(data, out),
             Algorithm::CascadePlanned => timed::CascadePlanned::run(data, out),
             Algorithm::CascadeUnplanned => timed::CascadeUnplanned::run(data, out),
@@ -393,7 +393,7 @@ pub fn memory_claim(alg: Algorithm, data: &Data) -> Option<Claim> {
         (Leapfrog, Data::Multi(w)) => exact(w.inputs.len() * (per_input + size_of::<usize>()), 3),
         (Leapfrog, Data::Binary(_)) => exact(2 * (per_input + size_of::<usize>()), 3),
         // Nothing more: 24 B an input.
-        (Carousel, Data::Multi(w)) => exact(w.inputs.len() * per_input, 2),
+        (BarberPole, Data::Multi(w)) => exact(w.inputs.len() * per_input, 2),
         _ => None,
     }
 }
