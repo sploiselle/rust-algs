@@ -22,7 +22,7 @@ pub(super) struct At {
 pub(super) enum Logged {
     /// `a == b`.
     Eq { a: At, b: At, equal: bool },
-    /// `a < b`.
+    /// `a < b`, or `a >= b`, which is its negation.
     Lt { a: At, b: At, below: bool },
     /// `a.cmp(b)`, or a comparison made through it, such as `a > b`.
     Cmp { a: At, b: At, ord: Ordering },
@@ -76,6 +76,11 @@ impl PartialOrd for Key {
             below,
         });
         below
+    }
+
+    /// `a >= b` asks the same question as `a < b`, so it logs as one.
+    fn ge(&self, other: &Self) -> bool {
+        !self.lt(other)
     }
 }
 

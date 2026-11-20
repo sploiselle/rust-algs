@@ -29,46 +29,51 @@ pub fn multiway_merge_join<K: Ord, V>(inputs: &[&[(K, V)]], mut emit: impl FnMut
         "an input's keys don't strictly increase"
     );
     let k = inputs.len();
-    let mut rest = inputs.to_vec();
-    let mut picked = Vec::with_capacity(k);
-    // The largest next key seen, and how many inputs in a row are at it. Any
-    // input's first key will do to start: the first input's.
-    let Some(first) = inputs.first().and_then(|rows| rows.first()) else {
+    // Each input is the row it's at and an iterator over the rows after it.
+    // An input with no rows joins to nothing.
+    let mut rest: Vec<_> = inputs.iter().map(|rows| rows.iter()).collect();
+    let mut heads = Vec::with_capacity(k);
+    for rows in &mut rest {
+        let Some(head) = rows.next() else {
+            return;
+        };
+        heads.push(head);
+    }
+    // The largest key seen at an input's head, and how many inputs in a row
+    // are at it. Any head will do to start: the first input's.
+    let Some(&first) = heads.first() else {
         return;
     };
     let mut largest = &first.0;
     let mut at_it = 0;
     for i in (0..k).cycle() {
         // Move input `i` up to the largest: no smaller key is in every input.
-        rest[i] = walk(rest[i], largest);
-        // Once any input runs out, no later key is in all of them.
-        let Some((key, _)) = rest[i].first() else {
-            return;
-        };
+        if heads[i].0 < *largest {
+            // Once any input runs out, no later key is in all of them.
+            let Some(row) = rest[i].find(|row| row.0 >= *largest) else {
+                return;
+            };
+            heads[i] = row;
+        }
         // It lands on the largest, or past it, which makes its key the largest.
-        if key == largest {
+        if heads[i].0 == *largest {
             at_it += 1;
         } else {
-            largest = key;
+            largest = &heads[i].0;
             at_it = 1;
         }
         if at_it == k {
             // Every input is at the largest: it joins, and they all move on.
-            picked.clear();
-            picked.extend(rest.iter().map(|rows| &rows[0]));
-            emit(&picked);
-            for rows in &mut rest {
-                *rows = &rows[1..];
+            emit(&heads);
+            for (head, rows) in heads.iter_mut().zip(&mut rest) {
+                let Some(next) = rows.next() else {
+                    return;
+                };
+                *head = next;
             }
             at_it = 0;
         }
     }
-}
-
-/// `rows` from the first row whose key is at least `target`, a row at a time.
-fn walk<'a, K: Ord, V>(rows: &'a [(K, V)], target: &K) -> &'a [(K, V)] {
-    let below = rows.iter().take_while(|row| row.0 < *target).count();
-    &rows[below..]
 }
 
 /// Joins the inputs the way a left-deep plan of binary merge joins does when
