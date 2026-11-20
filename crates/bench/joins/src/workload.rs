@@ -15,12 +15,26 @@
 //!
 //! [`harness::ROTATION_ROWS`]: crate::harness::ROTATION_ROWS
 
+use std::ops::Deref;
+
 use crate::{Row, mix};
 
 /// The keys [`dense`] and [`sparse`] spread across their inputs, about one row
 /// each, so the input size stays put as `k` grows. [`half_shared`] spreads as
 /// many rows.
 pub const MULTIWAY_ROWS: usize = 1 << 20;
+
+/// How many rows further into its allocation each input of a [`Multi`] starts
+/// than the one before: 4,160 bytes, a quarter of a page and a cache line.
+///
+/// A large `Vec` starts on a page boundary, so inputs made a `Vec` each all
+/// start at the same offset in a page, and inputs of one size sit a whole
+/// number of pages apart. A join that walks `k` of them in step then reads
+/// `k` addresses that differ only in their high bits, and its time per row
+/// grows with `k` for no reason in the join: [`dense_aligned`] keeps that
+/// layout, to measure it. In runs made to pick this, any distance from about
+/// 4 KiB up did as well as any other, for both joins.
+pub const STAGGER: usize = 260;
 
 /// Rows on the large side of [`small_side`], however many the small side has.
 const LARGE_SIDE: usize = 1 << 16;
@@ -95,18 +109,59 @@ impl Binary {
     }
 }
 
+/// One input's rows, `lead` rows into the allocation that holds them.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Input {
+    buffer: Vec<Row>,
+    lead: usize,
+}
+
+impl Input {
+    /// `rows` as they are if `lead` is 0, and otherwise copied in after `lead`
+    /// rows of padding.
+    fn new(rows: Vec<Row>, lead: usize) -> Self {
+        if lead == 0 {
+            return Self { buffer: rows, lead };
+        }
+        let mut buffer = Vec::with_capacity(lead + rows.len());
+        buffer.resize(lead, (0, 0));
+        buffer.extend(rows);
+        Self { buffer, lead }
+    }
+}
+
+impl Deref for Input {
+    type Target = [Row];
+
+    fn deref(&self) -> &[Row] {
+        &self.buffer[self.lead..]
+    }
+}
+
 /// Inputs to an n-way join, each sorted by key, and how many tuples they join
 /// to.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Multi {
-    pub inputs: Vec<Vec<Row>>,
+    pub inputs: Vec<Input>,
     pub expected: u64,
 }
 
 impl Multi {
+    /// The inputs, each [`STAGGER`] rows further into its allocation than the
+    /// one before.
     fn new(inputs: Vec<Vec<Row>>) -> Self {
+        Self::laid_out(inputs, STAGGER)
+    }
+
+    /// The inputs, input `i` starting `i * stagger` rows into its allocation.
+    fn laid_out(inputs: Vec<Vec<Row>>, stagger: usize) -> Self {
         let sorted: Vec<&[Row]> = inputs.iter().map(Vec::as_slice).collect();
         let expected = matches(&sorted);
+        let inputs = inputs
+            .into_iter()
+            .enumerate()
+            .map(|(i, rows)| Input::new(rows, i * stagger))
+            .collect();
         Self { inputs, expected }
     }
 }
@@ -144,12 +199,24 @@ pub fn small_side(m: usize, instance: usize) -> Binary {
 /// every input, so every key joins.
 #[inline]
 pub fn dense(k: usize, instance: usize) -> Multi {
+    Multi::new(dense_rows(k, instance))
+}
+
+/// [`dense`]'s rows, each input at the start of an allocation of its own, as
+/// a `Vec` an input lays them out: see [`STAGGER`].
+#[inline]
+pub fn dense_aligned(k: usize, instance: usize) -> Multi {
+    Multi::laid_out(dense_rows(k, instance), 0)
+}
+
+/// The rows of [`dense`]'s inputs.
+#[inline]
+fn dense_rows(k: usize, instance: usize) -> Vec<Vec<Row>> {
     let mut rng = Rng::instance(&format!("dense/{k}"), instance);
     let keys = (MULTIWAY_ROWS / k) as u64;
-    let inputs = (0..k)
+    (0..k)
         .map(|_| with_payloads(&mut rng, (0..keys).collect()))
-        .collect();
-    Multi::new(inputs)
+        .collect()
 }
 
 /// `k` inputs that share only every 1,024th key in `0..2^20`. Each of the
@@ -278,7 +345,7 @@ mod tests {
     }
 
     /// The keys every input has.
-    fn shared(inputs: &[Vec<Row>]) -> BTreeSet<u64> {
+    fn shared<T: Deref<Target = [Row]>>(inputs: &[T]) -> BTreeSet<u64> {
         let mut sets = inputs.iter().map(|rows| keys(rows));
         let first = sets.next().unwrap();
         sets.fold(first, |all, set| &all & &set)
@@ -366,6 +433,35 @@ mod tests {
         assert_eq!(w.expected, MULTIWAY_ROWS as u64 / 4);
     }
 
+    /// At 64 inputs of 256 KiB each, every input is an allocation that starts
+    /// on a page boundary, or the same few bytes past one.
+    #[test]
+    fn no_two_inputs_start_on_the_same_cache_line_of_a_page() {
+        let w = dense(64, 0);
+        let lines: BTreeSet<usize> = w
+            .inputs
+            .iter()
+            .map(|rows| rows.as_ptr() as usize % 16_384 / 64)
+            .collect();
+        assert_eq!(lines.len(), 64);
+    }
+
+    #[test]
+    fn dense_aligned_holds_denses_rows_at_the_start_of_each_allocation() {
+        let (aligned, staggered) = (dense_aligned(8, 0), dense(8, 0));
+        assert_eq!(aligned.expected, staggered.expected);
+        for (a, s) in aligned.inputs.iter().zip(&staggered.inputs) {
+            assert_eq!(**a, **s);
+            assert_eq!(a.as_ptr(), a.buffer.as_ptr());
+        }
+        let offsets: BTreeSet<usize> = aligned
+            .inputs
+            .iter()
+            .map(|rows| rows.as_ptr() as usize % 16_384)
+            .collect();
+        assert_eq!(offsets.len(), 1);
+    }
+
     #[test]
     fn half_shared_inputs_share_half_of_each_inputs_keys() {
         let w = half_shared(4, 0);
@@ -396,7 +492,7 @@ mod tests {
         assert_eq!(shared(&w.inputs), every_1024th);
         assert_eq!(w.expected, 1024);
         // Between them, the inputs hold every key.
-        let rows: usize = w.inputs.iter().map(Vec::len).sum();
+        let rows: usize = w.inputs.iter().map(|rows| rows.len()).sum();
         assert_eq!(rows, MULTIWAY_ROWS + 3 * 1024);
     }
 
@@ -405,7 +501,7 @@ mod tests {
         let n = 1 << 16;
         let w = selective(n, 0);
         assert!(w.inputs.iter().all(|rows| unique(rows)));
-        let lens: Vec<usize> = w.inputs.iter().map(Vec::len).collect();
+        let lens: Vec<usize> = w.inputs.iter().map(|rows| rows.len()).collect();
         assert_eq!(lens, [n, n, n / 4096]);
         assert_eq!(matches(&[&w.inputs[0], &w.inputs[1]]), 3 * n as u64 / 4);
         assert_eq!(w.expected, n as u64 / 4096);

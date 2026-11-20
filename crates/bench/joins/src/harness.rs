@@ -116,7 +116,7 @@ impl Data {
     pub fn input_rows(&self) -> u64 {
         let rows = match self {
             Data::Binary(w) => w.left.len() + w.right.len(),
-            Data::Multi(w) => w.inputs.iter().map(Vec::len).sum(),
+            Data::Multi(w) => w.inputs.iter().map(|rows| rows.len()).sum(),
         };
         rows as u64
     }
@@ -138,7 +138,7 @@ impl Data {
     pub fn shape(&self) -> (Vec<usize>, u64) {
         let rows = match self {
             Data::Binary(w) => vec![w.left.len(), w.right.len()],
-            Data::Multi(w) => w.inputs.iter().map(Vec::len).collect(),
+            Data::Multi(w) => w.inputs.iter().map(|rows| rows.len()).collect(),
         };
         (rows, self.expected())
     }
@@ -148,7 +148,7 @@ impl Data {
         match self {
             Data::Binary(w) => Prepared::Binary(w),
             Data::Multi(w) => {
-                let inputs: Vec<&[Row]> = w.inputs.iter().map(Vec::as_slice).collect();
+                let inputs: Vec<&[Row]> = w.inputs.iter().map(|rows| &rows[..]).collect();
                 let mut order: Vec<usize> = (0..inputs.len()).collect();
                 order.sort_by_key(|&i| inputs[i].len());
                 let planned = order.iter().map(|&i| inputs[i]).collect();

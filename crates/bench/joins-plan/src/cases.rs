@@ -212,13 +212,14 @@ macro_rules! group {
     };
 }
 
-/// Every group, in the order the runner runs them: 159 cases.
+/// Every group, in the order the runner runs them: 171 cases.
 pub const GROUPS: &[Group] = &[
     include!("../../joins/benches/timing/groups/one_to_one.rs"),
     include!("../../joins/benches/timing/groups/small_side.rs"),
     include!("../../joins/benches/timing/groups/both_small.rs"),
     include!("../../joins/benches/timing/groups/hash_variants.rs"),
     include!("../../joins/benches/timing/groups/multiway_dense.rs"),
+    include!("../../joins/benches/timing/groups/multiway_dense_aligned.rs"),
     include!("../../joins/benches/timing/groups/multiway_sparse.rs"),
     include!("../../joins/benches/timing/groups/multiway_half_shared.rs"),
     include!("../../joins/benches/timing/groups/multiway_selective.rs"),
@@ -437,7 +438,7 @@ mod tests {
     #[test]
     fn ids_are_unique() {
         let ids: Vec<String> = cases().map(|case| case.to_string()).collect();
-        assert_eq!(ids.len(), 159);
+        assert_eq!(ids.len(), 171);
         assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len());
     }
 

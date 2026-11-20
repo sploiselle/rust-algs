@@ -52,6 +52,11 @@ path = "benches/timing/multiway_dense.rs"
 harness = false
 
 [[bench]]
+name = "multiway_dense_aligned"
+path = "benches/timing/multiway_dense_aligned.rs"
+harness = false
+
+[[bench]]
 name = "multiway_sparse"
 path = "benches/timing/multiway_sparse.rs"
 harness = false
