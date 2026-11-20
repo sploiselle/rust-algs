@@ -236,7 +236,9 @@ pub const TABLES: &[Table] = {
 };
 
 /// What the binary plans' peaks include.
-pub(super) const DENSE_LAYOUT: &str = "Aligned alike, each input starts an allocation of its own, so      all start at the same offset in a page. Staggered, each starts 4,160 bytes further into its      allocation than the one before, as the inputs of every other n-way table do.";
+pub(super) const DENSE_LAYOUT: &str = "Aligned alike, each input starts an allocation of its own, \
+     so all start at the same offset in a page. Staggered, each starts 4,160 bytes further into \
+     its allocation than the one before, as the inputs of every other n-way table do.";
 
 pub(super) const BINARY_PLAN_PEAKS: &str = "The binary plans' peaks are bytes requested: they include \
      the unfilled capacity of each intermediate Vec, which grows by doubling, and during a \
