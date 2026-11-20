@@ -1,7 +1,7 @@
 //! Joining any number of sorted inputs on one key: all at once, or two at a
 //! time.
 
-use std::slice::Iter;
+use std::slice;
 
 use super::merge::merge_join;
 
@@ -27,7 +27,7 @@ use super::merge::merge_join;
 /// Unsorted inputs lose matches, and so does an input that repeats a key;
 /// debug builds panic on either.
 pub fn multiway_merge_join<K: Ord, V>(
-    mut inputs: Vec<Iter<'_, (K, V)>>,
+    mut inputs: Vec<slice::Iter<'_, (K, V)>>,
     mut emit: impl FnMut(&[&(K, V)]),
 ) {
     debug_assert!(
