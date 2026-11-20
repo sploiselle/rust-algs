@@ -140,7 +140,8 @@ impl Join for SortMerge {
     }
 }
 
-/// `multiway_merge_join`.
+/// `multiway_merge_join`. It takes its inputs by value, so each call is
+/// charged a vector of their iterators to hand it.
 pub struct BarberPole;
 
 impl Join for BarberPole {
@@ -150,11 +151,14 @@ impl Join for BarberPole {
         let Prepared::Multi { inputs, .. } = data else {
             wrong_inputs(Self::NAME)
         };
-        multiway_merge_join(inputs, |t| out.tuple(t));
+        let iters = inputs.iter().map(|rows| rows.iter()).collect();
+        multiway_merge_join(iters, |t| out.tuple(t));
     }
 }
 
 /// `leapfrog_join`; on two inputs, on both sorted, as [`Merge`] takes them.
+/// It takes its inputs by value, so each call is charged a vector of their
+/// slices to hand it.
 pub struct Leapfrog;
 
 impl Join for Leapfrog {
@@ -163,9 +167,9 @@ impl Join for Leapfrog {
     fn run<S: Sink>(data: &Prepared, out: &mut S) {
         match data {
             Prepared::Binary(w) => {
-                leapfrog_join(&[&w.left_sorted, &w.right_sorted], |t| out.tuple(t));
+                leapfrog_join(vec![&w.left_sorted, &w.right_sorted], |t| out.tuple(t));
             }
-            Prepared::Multi { inputs, .. } => leapfrog_join(inputs, |t| out.tuple(t)),
+            Prepared::Multi { inputs, .. } => leapfrog_join(inputs.clone(), |t| out.tuple(t)),
         }
     }
 }

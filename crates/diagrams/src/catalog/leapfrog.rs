@@ -18,7 +18,7 @@ use crate::model::{Diagram, Mark, Rich, Span, Track, Tracks, TracksFrame, actor_
 fn record(inputs: &[Vec<u64>]) -> Vec<Logged> {
     let rows = logged::rows(inputs);
     let slices: Vec<&[_]> = rows.iter().map(Vec::as_slice).collect();
-    logged::record(|| leapfrog_join(&slices, |tuple| logged::emitted(tuple.iter().copied())))
+    logged::record(|| leapfrog_join(slices, |tuple| logged::emitted(tuple.iter().copied())))
 }
 
 /// One turn of the loop: the input furthest behind, at row `from`, either
@@ -219,9 +219,9 @@ fn rebuild(names: Vec<&'static str>, inputs: Vec<Vec<u64>>) -> Run {
         .iter()
         .map(|keys| keys.iter().map(|&key| (key, ())).collect())
         .collect();
-    let slices: Vec<&[(u64, ())]> = rows.iter().map(Vec::as_slice).collect();
+    let iters = rows.iter().map(|rows| rows.iter()).collect();
     let mut merged = Vec::new();
-    multiway_merge_join(&slices, |tuple| merged.push(tuple[0].0));
+    multiway_merge_join(iters, |tuple| merged.push(tuple[0].0));
     assert_eq!(joined, merged, "leapfrog emits what the barber pole emits");
 
     Run {

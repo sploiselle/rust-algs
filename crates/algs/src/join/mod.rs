@@ -102,6 +102,11 @@ pub(crate) mod testing {
         (1u8..=16, 0usize..=4).prop_flat_map(|(keys, k)| vec(relation(keys), k))
     }
 
+    /// An iterator over each input's rows, as the barber pole takes them.
+    pub fn iters<'a, T>(inputs: &[&'a [T]]) -> Vec<std::slice::Iter<'a, T>> {
+        inputs.iter().map(|rows| rows.iter()).collect()
+    }
+
     /// The comparisons a debug build makes to check that every input is
     /// sorted, one per adjacent pair of rows. A release build makes none.
     pub fn order_checks<T>(inputs: &[&[T]]) -> u64 {

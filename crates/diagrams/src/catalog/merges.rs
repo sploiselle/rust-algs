@@ -180,9 +180,9 @@ pub(super) fn barber_pole_join() -> Figure {
     let (names, inputs) = accounts();
     let k = inputs.len();
     let rows = logged::rows(&inputs);
-    let slices: Vec<&[_]> = rows.iter().map(Vec::as_slice).collect();
+    let iters = rows.iter().map(|rows| rows.iter()).collect();
     let log = logged::record(|| {
-        multiway_merge_join(&slices, |tuple| logged::emitted(tuple.iter().copied()));
+        multiway_merge_join(iters, |tuple| logged::emitted(tuple.iter().copied()));
     });
     let key_at = |at: At| inputs[at.input][at.row];
     let value = |key: u64| Span::value(key.to_string());

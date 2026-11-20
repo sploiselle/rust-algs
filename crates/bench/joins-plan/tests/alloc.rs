@@ -159,9 +159,13 @@ fn multiway_memory_follows_k_not_rows() {
     for n in [1 << 10, 1 << 14] {
         let rows = rows(n);
         for k in [2, 3, 8] {
-            let barber_pole =
-                multiway_usage(k, &rows, |inputs, emit| multiway_merge_join(inputs, emit));
-            let leapfrog = multiway_usage(k, &rows, |inputs, emit| leapfrog_join(inputs, emit));
+            // Both take their inputs by value, so the vector each is handed counts.
+            let barber_pole = multiway_usage(k, &rows, |inputs, emit| {
+                multiway_merge_join(inputs.iter().map(|rows| rows.iter()).collect(), emit)
+            });
+            let leapfrog = multiway_usage(k, &rows, |inputs, emit| {
+                leapfrog_join(inputs.to_vec(), emit)
+            });
             assert_eq!(
                 (barber_pole.peak_bytes, barber_pole.allocations),
                 (24 * k, 2),

@@ -374,9 +374,9 @@ impl fmt::Display for Claim {
 /// [`REPORTED_ONLY`] algorithms.
 pub fn memory_claim(alg: Algorithm, data: &Data) -> Option<Claim> {
     use Algorithm::*;
-    // An n-way join holds a slice of each input in `rest`, and a reference to
-    // a row of each in `picked`. No input here is empty; leapfrog allocates
-    // nothing when one is.
+    // An n-way join holds its place in each input, a slice or a slice's
+    // iterator, and a reference to a row of each. It takes the first by value,
+    // so the vector the benchmark hands it is counted as its own.
     let per_input = size_of::<&[Row]>() + size_of::<&Row>();
     let exact = |peak_bytes, allocations| {
         Some(Claim::Exact {
